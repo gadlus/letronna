@@ -5034,6 +5034,9 @@ impl Render for Chat {
         if self.browser_for != on_screen {
             self.browser_for = on_screen;
             letronna_core::browser::show_conversation(on_screen);
+            if letronna_core::browser::is_safari() {
+                self.browser.update(cx, |view, cx| view.conversation_switched(cx));
+            }
         }
         // And a session left a while is recapped as it opens.
         self.recap_on_opening(cx);

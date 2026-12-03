@@ -283,7 +283,22 @@ impl BrowserView {
     }
 
     fn see(&mut self, sight: Sight, cx: &mut Context<Self>) {
+        let sight = match sight {
+            Sight::SafariPage { generation, title, url } => {
+                if !letronna_core::browser::safari_preview_current(generation) { return; }
+                Sight::Page { title, url }
+            }
+            Sight::SafariClosed { generation } => {
+                if !letronna_core::browser::safari_preview_current(generation) { return; }
+                self.waiting = None;
+                self.frame_drawn = true;
+                self.note = None;
+                Sight::Closed
+            }
+            other => other,
+        };
         match sight {
+            Sight::SafariPage { .. } | Sight::SafariClosed { .. } => unreachable!(),
             Sight::Pointer { x, y, area, doing } => self.point((x, y), area, doing),
             Sight::Page { title, url } => {
                 // The box drawn, why an address did not open, and what was
@@ -365,12 +380,17 @@ impl BrowserView {
     fn resume(&mut self, home: String, cx: &mut Context<Self>) {
         self.note = None;
         self.start_loading(cx);
+        let token = letronna_core::browser::is_safari().then(letronna_core::browser::safari_preview_token);
         cx.spawn(async move |view, cx| {
             let resumed = cx
                 .background_executor()
-                .spawn(async move { letronna_core::browser::resume(&home) })
+                .spawn(async move { match token {
+                    Some(token) => letronna_core::browser::resume_safari(&home, token),
+                    None => letronna_core::browser::resume(&home),
+                } })
                 .await;
             let _ = view.update(cx, |view, cx| {
+                if token.is_some_and(|token| !letronna_core::browser::safari_preview_current(token.1)) { return; }
                 match resumed {
                     Ok(()) => view.finish_loading(cx),
                     Err(why) => {
@@ -392,6 +412,9 @@ impl BrowserView {
     /// `frame`, to decode and put up now, unless the picture up already is
     /// not drawn yet: then it waits, the newest only, until it is.
     fn decode_now(&mut self, frame: watch::Frame) -> Option<watch::Frame> {
+        if frame.safari_generation.is_some_and(|generation| !letronna_core::browser::safari_preview_current(generation)) {
+            return None;
+        }
         if self.frame_drawn {
             self.waiting = None;
             Some(frame)
@@ -399,6 +422,14 @@ impl BrowserView {
             self.waiting = Some(frame);
             None
         }
+    }
+
+    pub(crate) fn conversation_switched(&mut self, cx: &mut Context<Self>) {
+        self.waiting = None;
+        self.frame_drawn = true;
+        self.note = None;
+        self.see(Sight::Closed, cx);
+        cx.notify();
     }
 
     pub(crate) fn close(&mut self, cx: &mut Context<Self>) {
@@ -575,6 +606,9 @@ impl BrowserView {
 
     /// Open an address, starting the browser if it is not running.
     fn open_address(&mut self, address: String, cx: &mut Context<Self>) {
+        if letronna_core::browser::is_safari() {
+            return;
+        }
         self.note = None;
         self.start_loading(cx);
         cx.spawn(async move |view, cx| {
@@ -883,6 +917,7 @@ impl BrowserView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if letronna_core::browser::is_safari() { return; }
         // The comment box sits inside the page: held here, what is typed
         // into it would never reach it.
         if let Some(Pointing::Chosen { comment, .. }) = &self.pointing
@@ -1115,9 +1150,11 @@ impl BrowserView {
             .key_context("Browser")
             .on_key_down(cx.listener(Self::key_down))
             .on_action(cx.listener(|_, _: &PageTab, _, _| {
+                if letronna_core::browser::is_safari() { return; }
                 press("tab", None, Held::default());
             }))
             .on_action(cx.listener(|_, _: &PageTabBack, _, _| {
+                if letronna_core::browser::is_safari() { return; }
                 let shift = Held {
                     shift: true,
                     ..Held::default()
@@ -1129,6 +1166,7 @@ impl BrowserView {
                 screen.cursor(CursorStyle::Crosshair)
             })
             .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, window, cx| {
+                if letronna_core::browser::is_safari() { return; }
                 let delta = event.delta.pixel_delta(WHEEL_LINE);
                 if event.modifiers.secondary() {
                     // With Ctrl the wheel zooms, as in a browser: a step a
@@ -1184,6 +1222,7 @@ impl BrowserView {
                 .on_mouse_down(
                     button,
                     cx.listener(|view, event: &MouseDownEvent, window, cx| {
+                        if letronna_core::browser::is_safari() { return; }
                         window.focus(&view.focus, cx);
                         if event.button == MouseButton::Left
                             && matches!(view.pointing, Some(Pointing::Armed))
@@ -1539,8 +1578,15 @@ impl Render for BrowserView {
             // The page fills what the panel has left under the bar.
             .flex_1()
             .min_h_0()
-            .child(self.header(window, cx))
-            .child(self.screen(window, cx))
+            .when(letronna_core::browser::is_safari(), |panel| {
+                panel.child(div().px_3().py_2().text_sm().text_color(cx.theme().muted_foreground)
+                    .child("Safari preview is read-only. Use Safari's own window to interact."))
+                    .when_some(self.note.clone(), |panel, note| panel.child(div().px_3().py_2().text_sm().text_color(cx.theme().danger).child(note)))
+                    .child(self.screen(window, cx))
+            })
+            .when(!letronna_core::browser::is_safari(), |panel| {
+                panel.child(self.header(window, cx)).child(self.screen(window, cx))
+            })
     }
 }
 
@@ -1552,11 +1598,16 @@ async fn decode(
     cx: &mut AsyncApp,
 ) -> Result<(), ()> {
     let (width, height) = (frame.width, frame.height);
+    let generation = frame.safari_generation;
     let decode = cx
         .background_executor()
         .spawn(async move { picture(&frame.image) });
     let image = decode.await;
-    view.update(cx, |view, cx| match image {
+    view.update(cx, |view, cx| {
+        if generation.is_some_and(|generation| !letronna_core::browser::safari_preview_current(generation)) {
+            return;
+        }
+        match image {
         Some(image) => {
             view.show(Some(Arc::new(image)), cx);
             view.size = (width, height);
@@ -1565,6 +1616,7 @@ async fn decode(
         }
         // Nothing went up, so the next picture need not wait for it.
         None => view.frame_drawn = true,
+        }
     })
     .map_err(|_| ())
 }

@@ -81,6 +81,8 @@ pub struct Frame {
     pub image: Vec<u8>,
     pub width: f64,
     pub height: f64,
+    /// Safari panel generation, used to reject frames captured before a switch.
+    pub safari_generation: Option<u64>,
 }
 
 /// Anything else the window is shown.
@@ -96,6 +98,10 @@ pub enum Sight {
     },
     /// The page now open.
     Page { title: String, url: String },
+    /// A Safari page update, valid only for its panel generation.
+    SafariPage { generation: u64, title: String, url: String },
+    /// Clear a Safari preview if this invalidation is still current.
+    SafariClosed { generation: u64 },
     /// Whether the tab has a page to go back to, and one to go forward to.
     History { back: bool, forward: bool },
     /// Whether the page is loading.
@@ -357,6 +363,9 @@ pub(crate) fn scale() -> Option<f64> {
 /// Do something to the page, as the user did in the window. Nothing
 /// happens while no page is watched.
 pub fn control(control: Control) {
+    if crate::browser::is_safari() {
+        return;
+    }
     if let Ok(mut watch) = state().0.lock()
         && watch.watched()
         && watch.tab.is_some()
@@ -479,6 +488,10 @@ fn coalesced(controls: impl IntoIterator<Item = Control>) -> Vec<Control> {
 /// The watcher: pictures from whichever tab is in use, for as long as the
 /// window watches.
 fn run() {
+    if crate::browser::is_safari() {
+        safari_watch();
+        return;
+    }
     let (lock, wake) = state();
     loop {
         let tab = {
@@ -519,6 +532,28 @@ fn run() {
             }
         }
         let _ = wake.wait_timeout(watch, LOOK_AGAIN);
+    }
+}
+
+/// Safari has no screencast: poll a bounded viewport screenshot while visible.
+fn safari_watch() {
+    loop {
+        {
+            let Ok(mut watch) = state().0.lock() else { return; };
+            if !watch.watched() {
+                watch.to = None;
+                watch.running = false;
+                watch.controls.clear();
+                return;
+            }
+        }
+        if let Some((generation, frame, title, url)) = crate::browser::safari_frame()
+            && crate::browser::safari_preview_current(generation)
+        {
+            show(Sight::SafariPage { generation, title, url });
+            picture(frame);
+        }
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 
@@ -704,6 +739,7 @@ impl Stream {
                 self.last_seen = seen;
                 let frame = Frame {
                     image: jpeg,
+                    safari_generation: None,
                     width: size["deviceWidth"].as_f64().unwrap_or(0.) / zoom,
                     height: size["deviceHeight"].as_f64().unwrap_or(0.) / zoom,
                 };
@@ -855,6 +891,7 @@ impl Stream {
         if let Some(png) = png {
             picture(Frame {
                 image: png,
+                safari_generation: None,
                 width,
                 height,
             });
@@ -1314,6 +1351,7 @@ mod tests {
         for n in 0..10 {
             picture(Frame {
                 image: vec![n],
+                safari_generation: None,
                 width: 1.,
                 height: 1.,
             });

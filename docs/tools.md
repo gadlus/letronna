@@ -25,7 +25,7 @@ Letronna's search comes in three settings, under Settings › Search or with `/s
 
 ## Browser
 
-`browse` reads pages, takes screenshots and reads the console. `use_page` clicks, types and runs scripts. Both drive the Chrome, Edge or Brave already installed, over the DevTools protocol, so nothing is downloaded.
+`browse` reads pages, takes screenshots and reads the console. `use_page` clicks, types and runs scripts. By default both drive the Chrome, Edge or Brave already installed, over the DevTools protocol, so nothing is downloaded.
 
 - **What the model sees**: the page's accessibility tree, with refs such as `e12` to act on.
 - **Profiles**: each session gets its own private browser. Settings › Privacy can switch this to one shared, persistent profile.
@@ -33,6 +33,16 @@ Letronna's search comes in three settings, under Settings › Search or with `/s
 - **A page handed to you**: for what only you can do on a page, a password, a code sent to you or a check that you are human, the model does not ask for your password and types none. It hands the page over (`browse`'s `hand_over`) and waits, with a card that says what to do. You do it on the page, in the window beside the chat, the browser's own window, or from the Letronna app when the run is in Letronna Cloud, and answer the card when you are done. It is asked in every mode, and no "yes for all" covers it. With nobody there, or no way for you to reach the page, the model is told so and says what was left undone.
 - **Remote browsers**: a remote Chrome or a cloud browser also works; see `LETRONNA_BROWSER_URL` in [Configuration](configuration.md).
 - **Safety**: an address carrying one of your keys is never opened, and neither is a cloud metadata service.
+
+### Experimental Safari backend
+
+On macOS, enable the Develop menu in Safari Settings › Advanced, then choose Develop › Allow Remote Automation. Start Letronna with `LETRONNA_BROWSER=safari` to opt in. It starts the local `safaridriver`; this backend does not have Chromium parity.
+
+Safari supports `browse` open, look, back and viewport or full-page screenshots, and `use_page` eval, clicks and typing by ref. Open a page first and use the latest listing's refs. Look lists visible interactive elements in frames, up to 32 frames total, eight levels deep, 32 children per frame and 100 elements per frame. Frame origins are listed: ref actions in cross-origin frames require `frame` to match the listed origin; eval cannot select a frame. Typing clears the field first; `submit` and the `keys` option are not supported. The `press` action, point clicks and other browser actions are not supported. The browser panel shows a periodically refreshed, read-only Safari preview; interact in Safari's own window.
+
+Full-page screenshots stitch viewport captures and restore the original scroll position; fixed or sticky elements may repeat, and changing content may cause artifacts. They fail rather than return a partial image if capture or scroll restoration fails. Limits are 4,096 × 16,384 image pixels, 128 tiles, 64 MiB combined output and one decoded tile, and 3.5 MiB for the encoded PNG. Geometry must be in whole CSS pixels, with no zoom or non-overlay scrollbars; the device pixel ratio must be a stable integer from 1 to 4. Safari may save downloads to its normal Downloads location; Letronna does not move or rename them.
+
+Only one Safari session is held at a time in a Letronna process, and it is not shared between conversations. The local driver uses an unauthenticated loopback endpoint and trusts local processes: another local process could impersonate it during startup. Use it only on a machine whose local processes you trust.
 
 For a light headless browser on macOS and Linux, add [Lightpanda](https://github.com/lightpanda-io/browser) as an MCP server:
 
