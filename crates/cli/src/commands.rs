@@ -1977,7 +1977,7 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
     ("drag", "select and copy; a picture dragged in is attached"),
     (
         "ctrl+v",
-        "attach the picture, or picture files, on the clipboard",
+        "attach the picture on the clipboard; twice reveals folded pasted text",
     ),
     ("@path", "attach a file, a line range or a folder"),
     ("//", "start a message with one /, as in //tmp is full"),

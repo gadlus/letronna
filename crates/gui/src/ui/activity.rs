@@ -1182,7 +1182,8 @@ impl Chat {
                 this.child(
                     div().w_full().overflow_hidden().child(
                         TextView::markdown(md, message.content.clone())
-                            .selectable(!window.has_active_dialog(cx)),
+                            .selectable(!window.has_active_dialog(cx))
+                            .on_link_click(crate::ui::messages::link_handler(cx)),
                     ),
                 )
             })

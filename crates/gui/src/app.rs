@@ -5565,6 +5565,7 @@ impl Render for Chat {
                         .children(self.right_panel(window, cx)),
                 )
             })
+            .children(self.open_session_menu_layer())
             .children(self.settings_overlay(window, cx))
             .children(self.switcher(cx))
             // Last, over everything, as the colours of a new theme come in;

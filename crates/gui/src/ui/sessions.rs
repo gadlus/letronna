@@ -456,6 +456,44 @@ impl Chat {
         if self.store.index_of(id).is_none() {
             return;
         }
+        // A selected row's menu is the selection's, as in a file list.
+        let build: MenuItems = if self.selected.len() > 1 && self.selected.contains(&id) {
+            Box::new(self.selection_menu_items(cx))
+        } else {
+            Box::new(self.session_menu_items(id, cx))
+        };
+        self.open_popup(id, at, build, window, cx);
+    }
+
+    pub(crate) fn open_link_menu(
+        &mut self,
+        url: String,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let build: MenuItems = Box::new(move |menu, _, _| {
+            let copy = url.clone();
+            menu.item(PopupMenuItem::new("Copy Link").on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+            }))
+            .item(PopupMenuItem::new(crate::ui::messages::open_with_label()).on_click(move |_, _, _| {
+                if let Err(e) = crate::platform::open_with::open(&url) {
+                    eprintln!("open_with: {e}");
+                }
+            }))
+        });
+        self.open_popup(0, at, build, window, cx);
+    }
+
+    fn open_popup(
+        &mut self,
+        id: u64,
+        at: Point<Pixels>,
+        build: MenuItems,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // From one menu straight to another, the keys go back to where
         // they were before the first.
         let back = match &self.session_menu {
@@ -463,12 +501,6 @@ impl Chat {
                 open.back.clone()
             }
             _ => window.focused(cx),
-        };
-        // A selected row's menu is the selection's, as in a file list.
-        let build: MenuItems = if self.selected.len() > 1 && self.selected.contains(&id) {
-            Box::new(self.selection_menu_items(cx))
-        } else {
-            Box::new(self.session_menu_items(id, cx))
         };
         let menu = PopupMenu::build(window, cx, build);
         menu.focus_handle(cx).focus(window, cx);
