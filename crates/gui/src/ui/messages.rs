@@ -28,6 +28,63 @@ const PROMPT_CHAR: Pixels = px(7.5);
 /// Rows of a fenced block a reply shows until its fences are opened.
 const FENCE_ROWS: usize = 16;
 
+pub(crate) struct QuoteOwner {
+    role: String,
+    content: String,
+    handle: std::rc::Rc<std::cell::Cell<Option<gpui::EntityId>>>,
+}
+
+impl QuoteOwner {
+    pub(crate) fn matches(&self, message: &Message) -> bool {
+        self.role == message.role && self.content == message.content
+    }
+}
+
+/// A selection is tied to the message content as well as its position.
+#[derive(Clone)]
+pub(crate) struct QuoteSelection {
+    session: u64,
+    index: usize,
+    role: String,
+    content: String,
+    pub(crate) text: String,
+    pub(crate) owner: Option<gpui::EntityId>,
+}
+
+impl QuoteSelection {
+    pub(crate) fn valid_for(&self, session: u64, messages: &[Message]) -> bool {
+        self.session == session && messages.get(self.index).is_some_and(|message| {
+            message.role == self.role && message.content == self.content
+        })
+    }
+
+    fn from_gesture(session: u64, index: usize, message: &Message, text: String, owned: bool) -> Option<Self> {
+        // The renderer supplies text as displayed, not the Markdown source.
+        if !owned || text.trim().is_empty() {
+            return None;
+        }
+        Some(Self { session, index, role: message.role.clone(), content: message.content.clone(), text, owner: None })
+    }
+}
+
+/// Append a Markdown blockquote without changing the draft already written.
+fn quote_for_reply(draft: &str, selection: &str) -> String {
+    let prefix = if draft.is_empty() {
+        ""
+    } else if draft.ends_with("\n\n") {
+        ""
+    } else if draft.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let quoted = selection.trim_end_matches('\n').split('\n')
+        .map(|line| if line.is_empty() { ">".to_owned() } else { format!("> {line}") })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("{prefix}{quoted}\n\n")
+}
+
 /// What an edit call changed, as its row tells it: lines added and taken
 /// away, and those lines with `+` and `-` in front.
 pub(crate) struct Edited {
@@ -85,6 +142,48 @@ impl CallTimes {
 }
 
 impl Chat {
+    pub(crate) fn sync_quote_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let conversation = &self.store.conversations[self.store.active];
+        let text = gpui_base::TextSelection::selected_text(window, cx);
+        self.quote_selection = self.quote_owners.borrow().iter().find_map(|(&(session, index), entry)| {
+            let message = conversation.messages.get(index)?;
+            let owner = entry.handle.get()?;
+            if session != conversation.id || !entry.matches(message)
+                || !gpui_base::TextSelection::selection_owned_by(owner, window, cx) {
+                return None;
+            }
+            let mut quote = QuoteSelection::from_gesture(session, index, message, text.clone(), true)?;
+            quote.owner = Some(owner);
+            Some(quote)
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn can_quote_span(&self, span: crate::ui::actions::Span, window: &mut Window, cx: &mut App) -> bool {
+        let conversation = &self.store.conversations[self.store.active];
+        self.quote_selection.as_ref().is_some_and(|selection| {
+            (span.first..=span.last).contains(&selection.index)
+                && selection.valid_for(conversation.id, &conversation.messages)
+                && selection.owner.is_some_and(|owner| gpui_base::TextSelection::selection_owned_by(owner, window, cx))
+                && gpui_base::TextSelection::selected_text(window, cx) == selection.text
+                && self.editing_message != Some((conversation.id, selection.index))
+        })
+    }
+
+    pub(crate) fn quote_span(&mut self, span: crate::ui::actions::Span, selection: QuoteSelection, window: &mut Window, cx: &mut Context<Self>) {
+        let conversation = &self.store.conversations[self.store.active];
+        if (span.first..=span.last).contains(&selection.index)
+            && selection.valid_for(conversation.id, &conversation.messages)
+            && self.editing_message != Some((conversation.id, selection.index)) {
+            self.quote_selection = None;
+            let draft = self.composer.read(cx).value().to_string();
+            let quote = quote_for_reply(&draft, &selection.text);
+            self.draft_quotes.entry(self.draft_for).or_default().inserted(&draft, &quote);
+            self.focus_composer(window, cx);
+            cx.notify();
+        }
+    }
+
     /// An id for part of a message that also names its session, so state
     /// kept by id -- a reply's parsed markdown -- never shows
     /// in another session with a message at the same place.
@@ -178,6 +277,17 @@ impl Chat {
         // press inside it, even one on a dialog drawn over it, and that press
         // never ends -- confirming a rewind left the reply half selected.
         let selectable = !window.has_active_dialog(cx);
+        let mut quote_owners = self.quote_owners.borrow_mut();
+        let entry = quote_owners.entry((session, index)).or_insert_with(|| QuoteOwner {
+            role: message.role.clone(),
+            content: message.content.clone(),
+            handle: Default::default(),
+        });
+        if !entry.matches(message) {
+            *entry = QuoteOwner { role: message.role.clone(), content: message.content.clone(), handle: Default::default() };
+        }
+        let selection_owner = entry.handle.clone();
+        drop(quote_owners);
         let mut prompt_more = None;
         let body: AnyElement = if editing {
             // Sending takes back what followed, unless more was asked: that
@@ -260,14 +370,16 @@ impl Chat {
                     .max_h(leading * PROMPT_ROWS as f32)
                     .overflow_hidden()
                     .child(
-                        TextView::markdown(self.text_id("md-cut", index), cut.shown)
+                        gpui_base::TextView::markdown(self.text_id("md-cut", index), cut.shown)
+                            .selection_owner(selection_owner.clone())
                             .selectable(selectable)
                             .text_size(px(15.))
                             .font_weight(FontWeight::NORMAL)
                             .line_height(leading),
                     )
                     .into_any_element(),
-                None => TextView::markdown(md, said)
+                None => gpui_base::TextView::markdown(md, said)
+                    .selection_owner(selection_owner.clone())
                     .selectable(selectable)
                     .text_size(px(15.))
                     .font_weight(FontWeight::NORMAL)
@@ -355,6 +467,7 @@ impl Chat {
             let per_row = per_row - per_row / 8;
             let chat = cx.weak_entity();
             gpui_base::TextView::markdown(md, message.content.clone())
+                .selection_owner(selection_owner.clone())
                 .selectable(selectable)
                 .line_height(leading)
                 .motion(crate::ui::motion::settling())
@@ -398,6 +511,7 @@ impl Chat {
                 })
                 .into_any_element()
         };
+
         v_flex()
             .w_full()
             // Closer to its own text than the turn's rows are to each other,
@@ -2050,10 +2164,8 @@ impl Chat {
                             .child(Icon::new(icon).size_3p5().text_color(link))
                             .child(label)
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.composer.update(cx, |input, cx| {
-                                    input.set_value(prompt, window, cx);
-                                    input.focus(window, cx);
-                                });
+                                this.set_composer(prompt, window, cx);
+                                this.focus_composer(window, cx);
                                 cx.notify();
                             }))
                     }),
@@ -2619,9 +2731,37 @@ mod tests {
     // `test` macro would shadow the built-in attribute here.
     use super::{
         CallTimes, countdown, edited_by, ends_thinking, exit_code, prompt_rest, ran_for, retry_due,
-        rewind_leaves, took_for, usage_line, without_exit,
+        QuoteSelection, quote_for_reply, rewind_leaves, took_for, usage_line, without_exit,
     };
     use letronna_core::chat::{Draft, Event, Message};
+
+    #[test]
+    fn quote_selection_requires_message_text_and_invalidates_on_changes() {
+        let message = Message { role: "assistant".into(), content: "first reply".into(), ..Default::default() };
+        assert!(QuoteSelection::from_gesture(1, 0, &message, " ".into(), true).is_none());
+        // Identical text in another message and cross-message drags do not own this row.
+        assert!(QuoteSelection::from_gesture(1, 0, &message, "first".into(), false).is_none());
+        // Rendered Markdown need not be a literal substring of its source.
+        assert!(QuoteSelection::from_gesture(1, 0, &message, "rendered text".into(), true).is_some());
+        let quote = QuoteSelection::from_gesture(1, 0, &message, "first".into(), true).unwrap();
+        assert!(quote.valid_for(1, &[message.clone()]));
+        assert!(!quote.valid_for(2, &[message.clone()]));
+        assert!(!quote.valid_for(1, &[]));
+        let mut changed = message.clone();
+        changed.content.push('!');
+        assert!(!quote.valid_for(1, &[changed]));
+        let mut changed = message;
+        changed.role = "user".into();
+        assert!(!quote.valid_for(1, &[changed]));
+    }
+
+    #[test]
+    fn quote_keeps_draft_and_marks_each_line() {
+        assert_eq!(quote_for_reply("", "first\n\nlast\n"), "> first\n>\n> last\n\n");
+        assert_eq!(quote_for_reply("draft", "hello"), "\n\n> hello\n\n");
+        assert_eq!(quote_for_reply("draft\n", "hello"), "\n> hello\n\n");
+        assert_eq!(quote_for_reply("draft\n\n", "hello"), "> hello\n\n");
+    }
 
     #[test]
     fn a_command_that_exits_badly_says_its_code() {

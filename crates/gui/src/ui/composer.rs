@@ -9,6 +9,111 @@ pub(crate) fn offered() -> impl Iterator<Item = Mode> {
     Mode::OFFERED.into_iter()
 }
 
+/// A draft's typed text and non-editable quoted excerpts.
+#[derive(Clone, Default)]
+pub(crate) struct DraftQuotes {
+    pub(crate) draft: String,
+    quotes: Vec<(usize, String)>,
+}
+
+impl DraftQuotes {
+    fn replace(&mut self, draft: &str) {
+        self.draft = draft.to_owned();
+        self.quotes.clear();
+    }
+
+    pub(crate) fn update(&mut self, draft: &str) {
+        let prefix = self.draft.chars().zip(draft.chars()).take_while(|(a, b)| a == b)
+            .map(|(c, _)| c.len_utf8()).sum::<usize>();
+        let suffix = self.draft[prefix..].chars().rev().zip(draft[prefix..].chars().rev())
+            .take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum::<usize>();
+        let old_end = self.draft.len() - suffix;
+        let new_end = draft.len() - suffix;
+        for (offset, _) in &mut self.quotes {
+            if *offset > prefix {
+                *offset = if *offset >= old_end { new_end + (*offset - old_end) } else { prefix };
+            }
+        }
+        self.draft = draft.to_owned();
+    }
+    pub(crate) fn keep(&mut self, draft: &str) { self.update(draft); }
+
+    pub(crate) fn append(&mut self, other: Self) {
+        let mut offset = self.draft.len();
+        if !other.draft.is_empty() {
+            if !self.draft.is_empty() { self.draft.push_str("\n\n"); }
+            offset = self.draft.len();
+            self.draft.push_str(&other.draft);
+        }
+        self.quotes.extend(other.quotes.into_iter().map(|(at, quote)| (offset + at, quote)));
+    }
+
+    pub(crate) fn plain(draft: String) -> Self { Self { draft, quotes: Vec::new() } }
+
+    pub(crate) fn inserted(&mut self, before: &str, insertion: &str) {
+        self.update(before);
+        let quote = insertion.trim_matches('\n');
+        if !quote.is_empty() {
+            let at = self.quotes.partition_point(|(offset, _)| *offset == 0);
+            self.quotes.insert(at, (0, quote.to_owned()));
+        }
+    }
+
+    pub(crate) fn has_quotes(&self) -> bool { !self.quotes.is_empty() }
+
+    pub(crate) fn message(&self) -> String {
+        let mut parts = Vec::new();
+        let mut from = 0;
+        for (at, quote) in &self.quotes {
+            let text = self.draft[from..*at].trim();
+            if !text.is_empty() { parts.push(text.to_owned()); }
+            parts.push(quote.clone());
+            from = *at;
+        }
+        let text = self.draft[from..].trim();
+        if !text.is_empty() { parts.push(text.to_owned()); }
+        parts.join("\n\n")
+    }
+}
+
+pub(crate) fn return_follow_ups(
+    sessions: &mut std::collections::HashMap<u64, DraftQuotes>,
+    follow_ups: &mut Vec<DraftQuotes>,
+    session: Option<u64>,
+) {
+    if let Some(id) = session {
+        let returned = sessions.entry(id).or_default();
+        for item in std::mem::take(follow_ups) { returned.append(item); }
+    }
+}
+
+/// Restore a blocked prompt before anything returned while its hook ran.
+pub(crate) fn return_blocked(
+    sessions: &mut std::collections::HashMap<u64, DraftQuotes>,
+    id: u64,
+    prompt: &str,
+    draft: Option<DraftQuotes>,
+) {
+    let mut returned = draft.unwrap_or_else(|| DraftQuotes::plain(prompt.to_owned()));
+    if let Some(later) = sessions.remove(&id) { returned.append(later); }
+    sessions.insert(id, returned);
+}
+
+fn quote_preview(quote: &str) -> Option<String> {
+    let text = quote.lines().map(|line| line.strip_prefix('>').unwrap_or(line).trim())
+        .collect::<Vec<_>>().join(" ");
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let mut chars = text.chars();
+    let mut preview: String = chars.by_ref().take(100).collect();
+    if chars.next().is_some() {
+        preview.push('…');
+    }
+    Some(preview)
+}
+
 /// A media kind as the model menu's tab names it: "Image" for `image`.
 pub(crate) fn kind_label(kind: &str) -> &str {
     letronna_core::media::KINDS
@@ -41,6 +146,43 @@ pub(crate) fn upgrade_button(id: &'static str, cx: &App) -> Button {
 }
 
 impl Chat {
+    pub(crate) fn take_queued_draft(&mut self, text: String, cx: &App) -> DraftQuotes {
+        self.sync_composer_quotes(cx);
+        let mut quotes = self.draft_quotes.remove(&self.draft_for).unwrap_or_default();
+        quotes.keep(&text);
+        quotes
+    }
+
+    pub(crate) fn restore_queued_draft(&mut self, mut queued: DraftQuotes, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_composer_quotes(cx);
+        let mut typed = self.draft_quotes.remove(&self.draft_for).unwrap_or_default();
+        let trimmed = typed.draft.trim().to_owned();
+        typed.keep(&trimmed);
+        queued.append(typed);
+        let value = queued.draft.clone();
+        self.draft_quotes.insert(self.draft_for, queued);
+        self.composer.update(cx, |input, cx| input.set_value(value, window, cx));
+    }
+
+    pub(crate) fn set_composer(&mut self, value: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
+        let value = value.into();
+        self.draft_quotes.entry(self.draft_for).or_default().replace(&value);
+        self.composer.update(cx, |input, cx| input.set_value(value, window, cx));
+    }
+
+    /// Change the displayed draft while tracking edits rather than replacing its attribution.
+    pub(crate) fn keep_composer(&mut self, value: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
+        let value = value.into();
+        self.sync_composer_quotes(cx);
+        self.draft_quotes.entry(self.draft_for).or_default().keep(&value);
+        self.composer.update(cx, |input, cx| input.set_value(value, window, cx));
+    }
+
+    pub(crate) fn sync_composer_quotes(&mut self, cx: &App) {
+        let draft = self.composer.read(cx).value();
+        self.draft_quotes.entry(self.draft_for).or_default().update(&draft);
+    }
+
     /// The (gateway, model) pairs the picker shows for what is typed in its
     /// search box.
     pub(crate) fn model_matches(&self, cx: &App) -> Vec<(String, String)> {
@@ -823,12 +965,14 @@ impl Chat {
             return;
         }
         let draft = self.composer.read(cx).value().to_string();
+        self.draft_quotes.entry(self.draft_for).or_default().update(&draft);
         // Unless that session was just deleted.
         if !draft.trim().is_empty() && self.store.index_of(self.draft_for).is_some() {
             self.drafts.insert(self.draft_for, draft);
         }
         self.draft_for = on_screen;
         let draft = self.drafts.remove(&on_screen).unwrap_or_default();
+        self.draft_quotes.entry(on_screen).or_default().update(&draft);
         self.composer.update(cx, |input, cx| {
             // Inserted rather than set, so the caret is after it and typing
             // carries on where it left off.
@@ -1126,8 +1270,7 @@ impl Chat {
         cx: &mut Context<Self>,
     ) {
         let clear = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            this.composer
-                .update(cx, |input, cx| input.set_value("", window, cx));
+            this.set_composer("", window, cx);
         };
         if asked.trim().is_empty() {
             clear(self, window, cx);
@@ -1159,8 +1302,7 @@ impl Chat {
             }
             // Kept as typed, without the line Enter added, to be mended.
             Err(why) => {
-                self.composer
-                    .update(cx, |input, cx| input.set_value(typed, window, cx));
+                self.keep_composer(typed, window, cx);
                 self.error = Some(why);
             }
         }
@@ -1248,6 +1390,22 @@ impl Chat {
                     this.toggle_voice(window, cx);
                 }),
             )
+            .children(self.draft_quotes.get(&self.draft_for).into_iter().flat_map(|draft| {
+                draft.quotes.iter().enumerate().filter_map(|(index, (_, quote))| {
+                    quote_preview(quote).map(|preview| {
+                        h_flex().items_center().gap_2().px_3().pt_2().text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(div().flex_1().child(format!("Quoting: {preview}")))
+                            .child(Button::new(("remove-quote", index)).plain(cx).xsmall().label("Remove")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(draft) = this.draft_quotes.get_mut(&this.draft_for) {
+                                        if index < draft.quotes.len() { draft.quotes.remove(index); }
+                                    }
+                                    cx.notify();
+                                })))
+                    })
+                }).collect::<Vec<_>>()
+            }))
             // Around the input rather than on it, so the list's keys come
             // before the input's own only while the list is up.
             .child(
@@ -1361,7 +1519,8 @@ impl Chat {
             // The brand's blue glows round the send button once there is
             // something to send.
             .child({
-                let ready = !(self.composer_empty && self.attached().is_empty());
+                let ready = !(self.composer_empty && self.attached().is_empty())
+                    || self.draft_quotes.get(&self.draft_for).is_some_and(DraftQuotes::has_quotes);
                 let glow = cx.theme().primary;
                 div()
                     .rounded_full()
@@ -1387,7 +1546,7 @@ impl Chat {
                             } else {
                                 "Send (Enter)"
                             })
-                            .disabled(self.composer_empty && self.attached().is_empty())
+                            .disabled(!ready)
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     )
             });
@@ -1588,8 +1747,56 @@ pub(crate) fn crew_words(prompt: &str, dismissed: bool) -> Cow<'_, str> {
 mod tests {
     // Not `use super::*`: the prelude re-exports gpui, whose `test` macro
     // would shadow the built-in attribute.
-    use super::{crew_asked, crew_words, turn_crew};
+    use super::{DraftQuotes, crew_asked, crew_words, quote_preview, return_blocked, return_follow_ups, turn_crew};
     use letronna_core::crew;
+
+    #[test]
+    fn quotes_are_separate_from_editable_draft_and_assembled_once() {
+        let mut draft = DraftQuotes::plain("answer".into());
+        draft.inserted("answer", "\n\n> café\n> two\n\n");
+        draft.update("edited");
+        assert_eq!(draft.draft, "edited");
+        assert_eq!(draft.message(), "> café\n> two\n\nedited");
+        assert_eq!(quote_preview(&draft.quotes[0].1), Some("café two".into()));
+    }
+
+    #[test]
+    fn queued_and_blocked_quotes_survive_separately_per_session() {
+        let mut first = DraftQuotes::plain("first".into());
+        first.inserted("first", "> one\n\n");
+        let mut second = DraftQuotes::plain("second".into());
+        second.inserted("second", "> two\n\n");
+        let mut sessions = std::collections::HashMap::new();
+        sessions.insert(1, second);
+        return_blocked(&mut sessions, 1, "unused", Some(first));
+        return_blocked(&mut sessions, 2, "ordinary", None);
+        assert_eq!(sessions[&1].draft, "first\n\nsecond");
+        assert_eq!(sessions[&1].message(), "> one\n\nfirst\n\n> two\n\nsecond");
+        assert_eq!(sessions[&2].message(), "ordinary");
+    }
+
+    #[test]
+    fn failed_turn_returns_ordered_follow_ups_to_original_session() {
+        let mut first = DraftQuotes::plain("first".into());
+        first.inserted("first", "> one");
+        let mut second = DraftQuotes::plain("second".into());
+        second.inserted("second", "> two");
+        let mut queue = vec![first, second];
+        let mut sessions = std::collections::HashMap::new();
+        return_follow_ups(&mut sessions, &mut queue, Some(42));
+        assert!(queue.is_empty());
+        assert_eq!(sessions[&42].message(), "> one\n\nfirst\n\n> two\n\nsecond");
+        sessions.get_mut(&42).unwrap().update("first\n\nsecond edited");
+        assert_eq!(sessions[&42].message(), "> one\n\nfirst\n\n> two\n\nsecond edited");
+    }
+
+    #[test]
+    fn expanded_prompt_keeps_quote_and_replaces_command() {
+        let mut draft = DraftQuotes::plain("/prompt".into());
+        draft.inserted("/prompt", "> selected");
+        draft.keep("expanded prompt");
+        assert_eq!(draft.message(), "> selected\n\nexpanded prompt");
+    }
 
     #[test]
     fn the_crew_switch_turns_over_in_its_own_session_only() {

@@ -22,6 +22,8 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [patch.crates-io]
+# Expose TextView selection participant identities for message quotes.
+gpui-base = { path = "vendor/gpui-base" }
 # gpui-pre-windows 0.3.8 -- zed's gpui_windows, the snapshot GPUI Kit 0.7.1
 # pins -- as published on crates.io, less its Cargo.lock, so the Windows
 # renderer can be changed without a fork of all of zed. What differs from it:

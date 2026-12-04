@@ -393,6 +393,7 @@ impl Chat {
             let end = input.text().offset_to_position(end);
             input.set_cursor_position(end, window, cx);
         });
+        self.sync_composer_quotes(cx);
         self.composer_empty = false;
         self.unpick(cx);
         self.focus_composer(window, cx);

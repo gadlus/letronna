@@ -180,8 +180,7 @@ impl Chat {
             return false;
         };
         let rest = rest.trim().to_owned();
-        self.composer
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.set_composer("", window, cx);
         match does {
             Does::New => self.new_chat(window, cx),
             Does::Model => self.open_model_picker(window, cx),

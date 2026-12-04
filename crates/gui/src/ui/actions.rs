@@ -355,23 +355,20 @@ impl Chat {
         // A saved workflow's command runs again as it did, granted its turn.
         if let Some(Ok(Given::Run(asked))) = self.added_command(&text) {
             if self.run_saved(&text, asked, cx).is_err() {
-                self.composer
-                    .update(cx, |input, cx| input.set_value(text, window, cx));
+                self.set_composer(text, window, cx);
                 self.open_settings(window, cx);
             }
             return;
         }
         let Some(prompt) = self.prompt_for(text.clone(), cx) else {
-            self.composer
-                .update(cx, |input, cx| input.set_value(text, window, cx));
+            self.set_composer(text, window, cx);
             return;
         };
         let session = self.store.conversations[self.store.active].id;
         crate::app::tell_crew(session, &text, letronna_core::crew::Source::Composer);
         if self.dispatch(prompt, images, None, cx).is_err() {
             // Not asked, so the text waits in the box rather than being lost.
-            self.composer
-                .update(cx, |input, cx| input.set_value(text, window, cx));
+            self.set_composer(text, window, cx);
             self.open_settings(window, cx);
         }
     }
@@ -623,10 +620,9 @@ impl Chat {
     /// since rather than over it, and its pictures with it.
     fn give_back(&mut self, session: u64, text: Option<String>, images: Vec<PathBuf>) {
         if let Some(text) = text {
-            self.returned_follow_ups = Some(match self.returned_follow_ups.take() {
-                Some(earlier) => format!("{text}\n\n{earlier}"),
-                None => text,
-            });
+            let mut returned = crate::ui::composer::DraftQuotes::plain(text);
+            if let Some(later) = self.returned_follow_ups.remove(&session) { returned.append(later); }
+            self.returned_follow_ups.insert(session, returned);
         }
         if !images.is_empty() {
             self.attachments.entry(session).or_default().extend(images);
@@ -712,9 +708,7 @@ impl Chat {
     pub(crate) fn fork_turn(&mut self, span: Span, window: &mut Window, cx: &mut Context<Self>) {
         let back = span.yours.then(|| self.prompt_text(span.first)).flatten();
         self.fork_at(span.keep(), window, cx);
-        self.composer.update(cx, |input, cx| {
-            input.set_value(back.unwrap_or_default(), window, cx)
-        });
+        self.set_composer(back.unwrap_or_default(), window, cx);
         self.focus_composer(window, cx);
         cx.notify();
     }
@@ -827,7 +821,11 @@ impl Chat {
         let (retry, rewind) = self.can_retry_and_rewind(span);
         let summarize = self.can_summarize(span);
         let retry_label = self.retry_label(span);
-        move |menu, _, _| {
+        move |menu, window, cx| {
+            // Capture the validated selection before a click on the menu clears it.
+            let quote = chat.update(cx, |this, cx| {
+                this.can_quote_span(span, window, cx).then(|| this.quote_selection.clone()).flatten()
+            });
             let item = |label: &'static str, icon: Icon, enabled: bool, act: Act| {
                 let chat = chat.clone();
                 PopupMenuItem::new(label)
@@ -843,6 +841,12 @@ impl Chat {
                 true,
                 Chat::copy_turn,
             ));
+            if let Some(quote) = quote {
+                let chat = chat.clone();
+                menu = menu.item(PopupMenuItem::new("Quote in reply").icon(Icon::new(AppIcon::MessageSquare)).on_click(move |_, window, cx| {
+                    chat.update(cx, |this, cx| this.quote_span(span, quote.clone(), window, cx));
+                }));
+            }
             if span.yours {
                 menu = menu.item(item(
                     "Edit",

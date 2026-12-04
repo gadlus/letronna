@@ -464,11 +464,11 @@ pub(crate) struct Chat {
     /// What you sent while a reply was running in its session, oldest
     /// first. It goes in at the reply's next step, as Claude Code does, or
     /// as the next prompt if the reply ends first.
-    pub(crate) follow_ups: Vec<String>,
+    pub(crate) follow_ups: Vec<crate::ui::composer::DraftQuotes>,
     /// Queued text a stopped or failed reply never took, on its way back
     /// into the box; set where there is no window to hand, put there when
     /// the window next draws.
-    pub(crate) returned_follow_ups: Option<String>,
+    pub(crate) returned_follow_ups: std::collections::HashMap<u64, crate::ui::composer::DraftQuotes>,
     /// When escape last found nothing to close in an empty composer, so a
     /// second one soon after steps to your newest message.
     pub(crate) escaped: Option<std::time::Instant>,
@@ -555,6 +555,9 @@ pub(crate) struct Chat {
     pub(crate) turn_menu: Option<(usize, Entity<gpui_component::menu::PopupMenu>, Subscription)>,
     /// Your message being changed in place, by session id and place.
     pub(crate) editing_message: Option<(u64, usize)>,
+    /// The most recent text selection in a conversation message.
+    pub(crate) quote_selection: Option<crate::ui::messages::QuoteSelection>,
+    pub(crate) quote_owners: std::cell::RefCell<std::collections::HashMap<(u64, usize), crate::ui::messages::QuoteOwner>>,
     /// The box a message is changed in.
     pub(crate) edit_message: Entity<TextareaState>,
     /// Thoughts and tool outputs shown open, by session id and place.
@@ -595,6 +598,7 @@ pub(crate) struct Chat {
     /// The composer holds the draft of the session `draft_for`; the other
     /// sessions' drafts wait here, by session id.
     pub(crate) drafts: std::collections::HashMap<u64, String>,
+    pub(crate) draft_quotes: std::collections::HashMap<u64, crate::ui::composer::DraftQuotes>,
     pub(crate) draft_for: u64,
     /// Pictures pasted, dropped or picked for each session's next message,
     /// saved already, by session id.
@@ -911,14 +915,14 @@ impl Chat {
                     InputEvent::PressEnter {
                         secondary: false, ..
                     } => this.send(window, cx),
-                    // Send lights up once there is something to send. Redraw
-                    // only when that flips, not on every key.
+                    // The quote preview follows edits as well as the send state.
                     InputEvent::Change => {
+                        this.draft_quotes.entry(this.draft_for).or_default().update(&input.read(cx).value());
                         let empty = input.read(cx).value().trim().is_empty();
                         if empty != this.composer_empty {
                             this.composer_empty = empty;
-                            cx.notify();
                         }
+                        cx.notify();
                         this.update_completion(cx);
                         this.crew_typed(cx);
                     }
@@ -1192,7 +1196,7 @@ impl Chat {
             skill_name,
             skill_prompt,
             follow_ups: Vec::new(),
-            returned_follow_ups: None,
+            returned_follow_ups: std::collections::HashMap::new(),
             escaped: None,
             fetching_prompt: false,
             skill_source,
@@ -1231,6 +1235,8 @@ impl Chat {
             focusing: None,
             turn_menu: None,
             editing_message: None,
+            quote_selection: None,
+            quote_owners: Default::default(),
             edit_message,
             thinking_open: std::collections::HashSet::new(),
             runs_open: std::collections::HashSet::new(),
@@ -1249,6 +1255,7 @@ impl Chat {
             files: crate::ui::files::Files::new(cx),
             jobs: crate::ui::jobs::Jobs::new(window, cx),
             drafts: std::collections::HashMap::new(),
+            draft_quotes: std::collections::HashMap::new(),
             draft_for,
             attachments: std::collections::HashMap::new(),
             added: std::collections::HashMap::new(),
@@ -1297,6 +1304,14 @@ impl Chat {
         this._subscriptions.push(shrink);
         let checks = this.follow_browser_checks(window, cx);
         this._subscriptions.push(checks);
+        let chat = cx.weak_entity();
+        let handle = window.window_handle();
+        let selection = gpui_base::TextSelection::observe_selection(window, cx, move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = chat.update(cx, |this, cx| this.sync_quote_selection(window, cx));
+            });
+        });
+        this._subscriptions.push(selection);
         let front = cx.observe_window_activation(window, |this, window, _| {
             this.in_front = window.is_window_active();
         });
@@ -1641,8 +1656,7 @@ impl Chat {
         // the model with the next message.
         if let Some(command) = crate::ui::shell::shell_command(&prompt) {
             let command = command.to_owned();
-            self.composer
-                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.set_composer("", window, cx);
             return self.shell_line(&command, cx);
         }
         // `/loop` and `/heartbeat` are for Letronna, not the model, and are
@@ -1671,8 +1685,7 @@ impl Chat {
         if let Some(done) = done {
             match done {
                 Ok(said) => {
-                    self.composer
-                        .update(cx, |input, cx| input.set_value("", window, cx));
+                    self.set_composer("", window, cx);
                     window.push_notification(
                         gpui_component::notification::Notification::info(said),
                         cx,
@@ -1680,8 +1693,7 @@ impl Chat {
                 }
                 Err(why) => {
                     // Kept as typed, without the line Enter added.
-                    self.composer
-                        .update(cx, |input, cx| input.set_value(prompt, window, cx));
+                    self.keep_composer(prompt, window, cx);
                     self.error = Some(why);
                 }
             }
@@ -1704,8 +1716,7 @@ impl Chat {
             return self.send_mcp_prompt(prompt, window, cx);
         }
         if prompt.trim() == "/recap" {
-            self.composer
-                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.set_composer("", window, cx);
             self.ask_recap(cx);
             self.follow();
             return;
@@ -1713,15 +1724,13 @@ impl Chat {
         // Asked beside the session, so it waits for no reply to end.
         if let Some(question) = side_question(&prompt) {
             let question = question.to_owned();
-            self.composer
-                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.set_composer("", window, cx);
             return self.ask_aside(question, cx);
         }
         // Beside whatever runs here, so it neither waits for a reply nor
         // queues behind one.
         if let Some(task) = crate::runs::background_prompt(&prompt) {
-            self.composer
-                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.set_composer("", window, cx);
             self.run_in_background(task, cx);
             return;
         }
@@ -1739,8 +1748,7 @@ impl Chat {
                 Ok(said) => self.note = Some(said),
                 Err(error) => self.error = Some(error),
             }
-            self.composer
-                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.set_composer("", window, cx);
             self.save();
             cx.notify();
             return;
@@ -1754,6 +1762,7 @@ impl Chat {
         // it gives is read before the next send sends it.
         match self.added_command(&prompt) {
             Some(Ok(Given::Text(given))) => {
+                self.draft_quotes.remove(&self.draft_for);
                 self.composer.update(cx, |input, cx| {
                     input.set_value("", window, cx);
                     input.insert(given, window, cx);
@@ -1761,8 +1770,7 @@ impl Chat {
                 return;
             }
             Some(Ok(Given::Action(name, args))) => {
-                self.composer
-                    .update(cx, |input, cx| input.set_value("", window, cx));
+                self.set_composer("", window, cx);
                 self.run_plugin_action(name, args, window, cx);
                 return;
             }
@@ -1778,10 +1786,10 @@ impl Chat {
                     cx.notify();
                     return;
                 }
-                self.composer
-                    .update(cx, |input, cx| input.set_value("", window, cx));
                 if self.run_saved(&prompt, asked, cx).is_err() {
                     self.not_sent(window, cx);
+                } else {
+                    self.set_composer("", window, cx);
                 }
                 return;
             }
@@ -1794,29 +1802,30 @@ impl Chat {
         }
         // Kept as typed, without the line Enter added.
         if self.terminal_command(&prompt, cx) {
-            self.composer
-                .update(cx, |input, cx| input.set_value(prompt, window, cx));
+            self.keep_composer(prompt, window, cx);
             return;
         }
-        if self.run_holds_open() && (!prompt.is_empty() || !self.attached().is_empty()) {
+        let has_quotes = self.draft_quotes.get(&self.draft_for).is_some_and(crate::ui::composer::DraftQuotes::has_quotes);
+        if self.run_holds_open() && (!prompt.is_empty() || has_quotes || !self.attached().is_empty()) {
             return self.queue_after_run(prompt, window, cx);
         }
         // A reply in another session leaves this one free: what is sent here
         // runs beside it rather than waiting for it.
         let elsewhere = self.busy_elsewhere().is_some();
-        if self.busy && !elsewhere && !prompt.is_empty() {
+        if self.busy && !elsewhere && (!prompt.is_empty() || has_quotes) {
             return self.queue_follow_up(prompt, window, cx);
         }
         if self.busy && !elsewhere {
             return;
         }
         let images = self.attached().to_vec();
-        if prompt.is_empty() && images.is_empty() {
-            self.composer
-                .update(cx, |input, cx| input.set_value("", window, cx));
+        if prompt.is_empty() && !has_quotes && images.is_empty() {
+            self.set_composer("", window, cx);
             return;
         }
-        if prompt.chars().count() > 12_000 {
+        let mut checked = self.draft_quotes.get(&self.draft_for).cloned().unwrap_or_default();
+        checked.keep(&prompt);
+        if checked.message().chars().count() > 12_000 {
             self.error = Some("Please keep each message under 12,000 characters.".into());
             cx.notify();
             return;
@@ -1824,8 +1833,7 @@ impl Chat {
         // A photo to a model on this computer waits for its photo reading,
         // fetched once; the message stays in the box as typed.
         if !images.is_empty() && self.photos_wait(window, cx) {
-            self.composer
-                .update(cx, |input, cx| input.set_value(prompt, window, cx));
+            self.keep_composer(prompt, window, cx);
             return;
         }
         // Hosted models the account cannot pay for: the message stays in the
@@ -1833,8 +1841,7 @@ impl Chat {
         // the models that can answer it and the way to upgrade, rather than
         // sending to be refused.
         if self.upgrade_needed_here() {
-            self.composer
-                .update(cx, |input, cx| input.set_value(prompt, window, cx));
+            self.keep_composer(prompt, window, cx);
             self.open_model_picker(window, cx);
             return;
         }
@@ -1848,8 +1855,7 @@ impl Chat {
         // signed out it is not sent, and the box keeps it as typed, without
         // the line Enter added.
         if self.making(&prompt, false).is_some() && !letronna_core::auth::signed_in() {
-            self.composer
-                .update(cx, |input, cx| input.set_value(prompt, window, cx));
+            self.keep_composer(prompt, window, cx);
             self.error = Some(
                 "Images, speech and video are made on Letronna's hosted models, which need a \
                  Letronna account. Sign in first, or pick a text model."
@@ -1858,22 +1864,23 @@ impl Chat {
             cx.notify();
             return;
         }
-        self.composer
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        // Setting the box raises no change, so the chip is put right here.
-        self.crew_reset(cx);
-        let typed = prompt.clone();
+        let mut draft = self.draft_quotes.get(&self.draft_for).cloned().unwrap_or_default();
+        draft.keep(&prompt);
+        let prompt = draft.message();
         let sent = if elsewhere {
             self.send_beside(prompt, images, cx)
         } else {
-            self.dispatch(prompt, images, None, cx)
+            self.dispatch_with_draft(prompt, images, None, Some(draft), cx)
         };
         if sent.is_err() {
             // Not sent, so not lost: the box keeps it to send again.
-            self.composer
-                .update(cx, |input, cx| input.set_value(typed, window, cx));
+            let typed = self.composer.read(cx).value().trim().to_owned();
+            self.keep_composer(typed, window, cx);
             self.not_sent(window, cx);
         } else {
+            self.set_composer("", window, cx);
+            // Setting the box raises no change, so the chip is put right here.
+            self.crew_reset(cx);
             self.attachments.remove(&session);
         }
     }
@@ -1891,8 +1898,7 @@ impl Chat {
         }
         self.fetching_prompt = true;
         // Without the line Enter added.
-        self.composer
-            .update(cx, |input, cx| input.set_value(typed.clone(), window, cx));
+        self.keep_composer(typed.clone(), window, cx);
         let session = self.store.conversations[self.store.active].id;
         let (tx, rx) = async_channel::bounded(1);
         let line = typed.clone();
@@ -1937,19 +1943,21 @@ impl Chat {
                         this.open_model_picker(window, cx)
                     }
                     (Ok(text), None) => {
-                        this.composer
-                            .update(cx, |input, cx| input.set_value("", window, cx));
                         tell_crew(session, &typed, crew::Source::Composer);
                         // Pictures attached go with it, as with a typed message.
                         let images = this.attached().to_vec();
+                        let mut draft = this.draft_quotes.get(&this.draft_for).cloned().unwrap_or_default();
+                        draft.keep(&text);
+                        let prompt = draft.message();
                         let sent = if elsewhere {
-                            this.send_beside(text, images, cx)
+                            this.send_beside(prompt, images, cx)
                         } else {
-                            this.dispatch(text, images, None, cx)
+                            this.dispatch_with_draft(prompt, images, None, Some(draft), cx)
                         };
                         if sent.is_err() {
                             this.not_sent(window, cx);
                         } else {
+                            this.set_composer("", window, cx);
                             this.attachments.remove(&session);
                         }
                     }
@@ -2193,6 +2201,17 @@ impl Chat {
         remote: Option<letronna_core::chat::Remote>,
         cx: &mut Context<Self>,
     ) -> std::result::Result<(), ()> {
+        self.dispatch_with_draft(prompt, images, remote, None, cx)
+    }
+
+    fn dispatch_with_draft(
+        &mut self,
+        prompt: String,
+        images: Vec<PathBuf>,
+        remote: Option<letronna_core::chat::Remote>,
+        draft: Option<crate::ui::composer::DraftQuotes>,
+        cx: &mut Context<Self>,
+    ) -> std::result::Result<(), ()> {
         // What is said goes after what was said before, and the model is
         // sent all of it.
         self.fill_now(self.store.active);
@@ -2317,7 +2336,7 @@ impl Chat {
         self.follow();
         match (making, opening) {
             (Some(kind), _) => self.make(kind, &prompt, cx),
-            (None, Some(heard)) => self.open_then_run(heard, prompt, cx),
+            (None, Some(heard)) => self.open_then_run(heard, prompt, draft, cx),
             (None, None) if letronna_core::plugins::code::hears_prompts() => {
                 self.run_turn_after_plugins(target_id, prompt, cx)
             }
@@ -2372,6 +2391,7 @@ impl Chat {
         &mut self,
         heard: async_channel::Receiver<letronna_core::hooks::Opening>,
         prompt: String,
+        draft: Option<crate::ui::composer::DraftQuotes>,
         cx: &mut Context<Self>,
     ) {
         let generation = self.generation;
@@ -2382,7 +2402,7 @@ impl Chat {
             let _ = this.update(cx, |this, cx| {
                 // A stop since ended the turn, and its own way.
                 if this.generation == generation && this.turn.is_some() {
-                    this.opened(opening, &prompt, cx);
+                    this.opened(opening, &prompt, draft, cx);
                 }
             });
         })
@@ -2394,6 +2414,7 @@ impl Chat {
         &mut self,
         opening: letronna_core::hooks::Opening,
         prompt: &str,
+        draft: Option<crate::ui::composer::DraftQuotes>,
         cx: &mut Context<Self>,
     ) {
         self.show_hook_problems();
@@ -2427,10 +2448,9 @@ impl Chat {
             .as_ref()
             .is_some_and(|t| t.connection.remote.is_none());
         if typed_here {
-            self.returned_follow_ups = Some(match self.returned_follow_ups.take() {
-                Some(later) => format!("{prompt}\n\n{later}"),
-                None => prompt.to_owned(),
-            });
+            if let Some(id) = self.streaming_id {
+                crate::ui::composer::return_blocked(&mut self.returned_follow_ups, id, prompt, draft);
+            }
         }
         self.error = Some(why);
         self.save();
@@ -3496,7 +3516,7 @@ impl Chat {
             .messages
             .extend(self.follow_ups.drain(..).map(|text| Message {
                 role: "user".into(),
-                content: letronna_core::references::expand(&text, workspace.as_deref()),
+                content: letronna_core::references::expand(&text.message(), workspace.as_deref()),
                 folded: true,
                 ..Default::default()
             }));
@@ -4131,7 +4151,7 @@ impl Chat {
     /// Group the session on screen into turns, tell the list which of them
     /// changed since the last draw, and keep to the bottom while following.
     /// True while the chat is still gliding down to it.
-    fn lay_out_turns(&mut self, still: bool) -> bool {
+    fn lay_out_turns(&mut self, still: bool, selecting: bool) -> bool {
         let conversation = &self.store.conversations[self.store.active];
         let streaming_here = self.busy && self.streaming_id == Some(conversation.id);
         let turns = crate::ui::actions::turns(&conversation.messages, streaming_here);
@@ -4159,7 +4179,7 @@ impl Chat {
         let opened = listed != id;
         self.listed = (id, count);
         // A session just opened starts at its end, not gliding to it.
-        self.keep_following(still || opened)
+        self.keep_following(still || opened, selecting)
     }
 
     /// Turn `n` of the session on screen, as the list draws it. The turn a
@@ -4326,7 +4346,7 @@ impl Chat {
                 rows.push(arrivals.rise(Row::Card, place, card, window, cx));
             }
             for (k, text) in self.follow_ups.iter().enumerate() {
-                let row = self.queued_row(k, text, cx);
+                let row = self.queued_row(k, &text.message(), cx);
                 let place = messages.len() + k;
                 rows.push(arrivals.rise(Row::Queued, place, row, window, cx));
             }
@@ -4424,7 +4444,7 @@ impl Chat {
     /// the bottom runs ahead of the view on its own. What the user does is
     /// move the view up and away from the bottom. Content that shrinks also
     /// moves it up, but pinned to the bottom, and that must not count.
-    fn keep_following(&mut self, still: bool) -> bool {
+    fn keep_following(&mut self, still: bool, selecting: bool) -> bool {
         let offset = self.list.scroll_px_offset_for_scrollbar().y;
         // Held at a search hit, the chat stays put. Where it is still counts,
         // so a scroll by hand after it lets go is told the right way round.
@@ -4434,14 +4454,16 @@ impl Chat {
             return false;
         }
         let near_bottom = self.distance_from_bottom() <= FOLLOW_SLACK;
-        // The offset grows towards zero going up.
-        if offset > self.followed_offset && !near_bottom {
+        // The offset grows towards zero going up. Any upward scroll gesture
+        // stops following immediately, even if only just above the slack
+        // threshold, so the easing does not fight the first scroll.
+        if offset > self.followed_offset {
             self.following = false;
         } else if offset < self.followed_offset && near_bottom {
             self.following = true;
         }
         self.followed_offset = offset;
-        self.following && self.ease_to_bottom(still)
+        !selecting && self.following && self.ease_to_bottom(still)
     }
 
     /// A way back down once the chat has been scrolled up. Following stops
@@ -4498,7 +4520,7 @@ impl Chat {
         self.generation += 1;
         // Stopping is not a go-ahead for what was queued: it goes back in
         // the box rather than being sent.
-        self.return_follow_ups();
+        self.return_follow_ups(self.streaming_id);
         // Reaches the running tool, so a wait or a command ends now rather
         // than running on unseen. Taken, so the next turn starts unstopped.
         std::mem::take(&mut self.turn_stop).set();
@@ -4935,9 +4957,11 @@ impl Chat {
     /// conversation.
     fn queue_follow_up(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
         let here = self.store.conversations[self.store.active].id;
+        let mut checked = self.draft_quotes.get(&self.draft_for).cloned().unwrap_or_default();
+        checked.keep(&prompt);
         let refused = if self.streaming_id != Some(here) {
             Some("Another session is working. Send this when it is done, or stop it first.")
-        } else if prompt.chars().count() > 12_000 {
+        } else if checked.message().chars().count() > 12_000 {
             Some("Please keep each message under 12,000 characters.")
         } else if prompt == letronna_core::init::COMMAND {
             // Folded into a turn as it runs, it would reach the model as typed.
@@ -4947,15 +4971,14 @@ impl Chat {
         };
         if let Some(why) = refused {
             // Kept as typed, without the line Enter added.
-            self.composer
-                .update(cx, |input, cx| input.set_value(prompt, window, cx));
+            self.keep_composer(prompt, window, cx);
             self.error = Some(why.into());
             cx.notify();
             return;
         }
-        self.follow_ups.push(prompt);
-        self.composer
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        let queued = self.take_queued_draft(prompt, cx);
+        self.follow_ups.push(queued);
+        self.set_composer("", window, cx);
         self.follow();
         cx.notify();
     }
@@ -4972,15 +4995,16 @@ impl Chat {
             .and_then(|id| self.store.index_of(id))
             .filter(|_| self.error.is_none())
         else {
-            return self.return_follow_ups();
+            return self.return_follow_ups(session);
         };
-        let text = std::mem::take(&mut self.follow_ups).join("\n\n");
+        let mut queued = crate::ui::composer::DraftQuotes::default();
+        for item in std::mem::take(&mut self.follow_ups) { queued.append(item); }
         let viewing = self.store.active;
         self.store.active = ix;
-        let sent = self.dispatch(text.clone(), Vec::new(), None, cx).is_ok();
+        let sent = self.dispatch_with_draft(queued.message(), Vec::new(), None, Some(queued.clone()), cx).is_ok();
         self.store.active = viewing;
         if !sent {
-            self.returned_follow_ups = Some(text);
+            self.return_to_session(self.store.conversations[ix].id, queued);
         }
     }
 
@@ -4998,30 +5022,19 @@ impl Chat {
         }
         let text = self.follow_ups.remove(n);
         if to_box {
-            self.composer.update(cx, |input, cx| {
-                let typed = input.value().trim().to_owned();
-                let value = if typed.is_empty() {
-                    text
-                } else {
-                    format!("{text}\n\n{typed}")
-                };
-                input.set_value(value, window, cx);
-            });
+            self.restore_queued_draft(text, window, cx);
             self.focus_composer(window, cx);
         }
         cx.notify();
     }
 
     /// Put what was queued back where it was written, for the next draw.
-    fn return_follow_ups(&mut self) {
-        if self.follow_ups.is_empty() {
-            return;
-        }
-        let text = std::mem::take(&mut self.follow_ups).join("\n\n");
-        self.returned_follow_ups = Some(match self.returned_follow_ups.take() {
-            Some(earlier) => format!("{earlier}\n\n{text}"),
-            None => text,
-        });
+    fn return_follow_ups(&mut self, session: Option<u64>) {
+        crate::ui::composer::return_follow_ups(&mut self.returned_follow_ups, &mut self.follow_ups, session);
+    }
+
+    pub(crate) fn return_to_session(&mut self, id: u64, queued: crate::ui::composer::DraftQuotes) {
+        self.returned_follow_ups.entry(id).or_default().append(queued);
     }
 }
 
@@ -5031,6 +5044,19 @@ impl Render for Chat {
         crate::ui::motion::follow_setting(self.store.settings.motion, cx);
         // The panel shows the browser of the session on screen.
         let on_screen = self.store.conversations[self.store.active].id;
+        let conversation = &self.store.conversations[self.store.active];
+        if self.quote_selection.as_ref().is_some_and(|quote| {
+            !quote.valid_for(conversation.id, &conversation.messages)
+                || quote.owner.is_none_or(|owner| {
+                    !gpui_base::TextSelection::selection_owned_by(owner, window, cx)
+                })
+                || gpui_base::TextSelection::selected_text(window, cx) != quote.text
+        }) {
+            self.quote_selection = None;
+        }
+        self.quote_owners.borrow_mut().retain(|(session, index), owner| {
+            *session == on_screen && conversation.messages.get(*index).is_some_and(|message| owner.matches(message))
+        });
         if self.browser_for != on_screen {
             self.browser_for = on_screen;
             letronna_core::browser::show_conversation(on_screen);
@@ -5069,7 +5095,7 @@ impl Render for Chat {
         // only what comes in while it is rises in.
         let shown = &self.store.conversations[self.store.active];
         (self.motion.rows).note(shown.id, shown.messages.len(), shown.unfilled());
-        if self.lay_out_turns(cx.reduce_motion()) {
+        if self.lay_out_turns(cx.reduce_motion(), gpui_base::TextSelection::is_selecting(window, cx)) {
             window.request_animation_frame();
         }
         self.watch_turn_files(cx);
@@ -5082,16 +5108,8 @@ impl Render for Chat {
         self.keep_browser_seen(window, cx);
         // What a stopped or failed reply did not take goes back in the box,
         // ahead of anything typed since.
-        if let Some(text) = self.returned_follow_ups.take() {
-            self.composer.update(cx, |input, cx| {
-                let typed = input.value().trim().to_owned();
-                let value = if typed.is_empty() {
-                    text
-                } else {
-                    format!("{text}\n\n{typed}")
-                };
-                input.set_value(value, window, cx);
-            });
+        if let Some(text) = self.returned_follow_ups.remove(&on_screen) {
+            self.restore_queued_draft(text, window, cx);
         }
         self.toast_block(window, cx);
         // Helpers work off the UI thread too, and a timer reads them while a

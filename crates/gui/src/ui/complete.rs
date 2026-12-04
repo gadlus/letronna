@@ -284,6 +284,7 @@ impl Chat {
             let at = input.text().offset_to_position(at);
             input.set_cursor_position(at, window, cx);
         });
+        self.sync_composer_quotes(cx);
     }
 
     /// The composer's key handlers for the list, on the element around the

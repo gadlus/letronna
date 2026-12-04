@@ -217,8 +217,7 @@ impl Chat {
         });
         self.key
             .update(cx, |input, cx| input.set_value(saved_key, window, cx));
-        self.composer
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.set_composer("", window, cx);
         self.gateway_pick.update(cx, |g, cx| {
             *g = store.settings.gateway.clone();
             cx.notify();
@@ -285,6 +284,7 @@ impl Chat {
         self.open.clear();
         self.recent.clear();
         self.drafts.clear();
+        self.draft_quotes.clear();
         self.attachments.clear();
         self.modes.clear();
         self.session_allow = letronna_core::gate::Grants::new();
@@ -306,7 +306,7 @@ impl Chat {
         // profile's sessions may share.
         self.remote = Default::default();
         self.follow_ups.clear();
-        self.returned_follow_ups = None;
+        self.returned_follow_ups.clear();
         // The rules file is re-read by its date, which may match.
         self.rules_read = None;
         self.reveal = None;

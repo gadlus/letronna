@@ -69,16 +69,16 @@ impl Chat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.composer
-            .update(cx, |input, cx| input.set_value("", window, cx));
         if rest.trim().is_empty() {
+            self.set_composer("", window, cx);
             return self.pick_added_folder(window, cx);
         }
         let id = self.store.conversations[self.store.active].id;
         let added = self.add_folder(id, rest);
         if added.is_err() {
-            self.composer
-                .update(cx, |input, cx| input.set_value(typed, window, cx));
+            self.keep_composer(typed, window, cx);
+        } else {
+            self.set_composer("", window, cx);
         }
         self.say_added(added, window, cx);
     }

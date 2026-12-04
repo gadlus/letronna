@@ -756,6 +756,7 @@ impl Chat {
         self.stop_review(id);
         letronna_core::browser::forget(id);
         self.drafts.remove(&id);
+        self.draft_quotes.remove(&id);
         self.open.retain(|&open| open != id);
         self.recent.retain(|&recent| recent != id);
         self.panel.forget(id);

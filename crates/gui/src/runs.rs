@@ -47,7 +47,7 @@ pub(crate) struct Run {
     pub(crate) live: Live,
     /// Messages typed in its session while it runs, sent there as the next
     /// prompt once it is done.
-    pub(crate) follow_ups: Vec<String>,
+    pub(crate) follow_ups: Vec<crate::ui::composer::DraftQuotes>,
 }
 
 /// A held run as its steps tell it, while its messages are still its own.
@@ -394,14 +394,16 @@ impl Chat {
             .runs
             .get(&here)
             .is_some_and(|run| run.held && run.source.is_none());
+        let mut checked = self.draft_quotes.get(&self.draft_for).cloned().unwrap_or_default();
+        checked.keep(&prompt);
         let refused = if !own {
             Some(
                 "This session is running beside the chat. Wait for its answer, or stop it with \
                  Escape.",
             )
-        } else if prompt.is_empty() {
+        } else if prompt.is_empty() && self.draft_quotes.get(&self.draft_for).is_none_or(|draft| draft.message().is_empty()) {
             Some("Pictures go with a message, once this session's run is done.")
-        } else if prompt.chars().count() > 12_000 {
+        } else if checked.message().chars().count() > 12_000 {
             Some("Please keep each message under 12,000 characters.")
         } else if prompt == letronna_core::init::COMMAND {
             Some("/init starts a turn of its own. Send it when this one is done.")
@@ -410,17 +412,16 @@ impl Chat {
         };
         if let Some(why) = refused {
             // Kept as typed, without the line Enter added.
-            self.composer
-                .update(cx, |input, cx| input.set_value(prompt, window, cx));
+            self.keep_composer(prompt, window, cx);
             self.error = Some(why.into());
             cx.notify();
             return;
         }
+        let queued = self.take_queued_draft(prompt, cx);
         if let Some(run) = self.runs.get_mut(&here) {
-            run.follow_ups.push(prompt);
+            run.follow_ups.push(queued);
         }
-        self.composer
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.set_composer("", window, cx);
         self.follow();
         cx.notify();
     }
@@ -458,24 +459,6 @@ impl Chat {
         } else {
             format!("Helper {}", request.label)
         }
-    }
-
-    /// Put `text` back in session `id`'s box, ahead of what is typed there.
-    fn back_to_box(&mut self, id: u64, text: String) {
-        if self.draft_for == id {
-            // The box holds that session's draft, and takes it at its next draw.
-            self.returned_follow_ups = Some(match self.returned_follow_ups.take() {
-                Some(earlier) => format!("{earlier}\n\n{text}"),
-                None => text,
-            });
-            return;
-        }
-        let draft = self.drafts.entry(id).or_default();
-        *draft = if draft.trim().is_empty() {
-            text
-        } else {
-            format!("{text}\n\n{draft}")
-        };
     }
 
     /// What the held run in `session` has said and is doing, under the
@@ -567,7 +550,7 @@ impl Chat {
                         .border_1()
                         .border_color(cx.theme().border)
                         .text_color(muted)
-                        .child(text.clone()),
+                        .child(text.message()),
                 )
         });
         Some(
@@ -818,11 +801,12 @@ impl Chat {
         // there; after a stop or a failure it goes back in the box instead.
         let follow_ups = std::mem::take(&mut run.follow_ups);
         if !follow_ups.is_empty() {
-            let text = follow_ups.join("\n\n");
+            let mut queued = crate::ui::composer::DraftQuotes::default();
+            for item in follow_ups { queued.append(item); }
             if end.stopped || end.failed {
-                self.back_to_box(id, text);
+                self.return_to_session(id, queued);
             } else {
-                self.continue_run(id, text, cx);
+                self.continue_run(id, queued.message(), cx);
             }
         }
         // Stop means stop, and after a failure the next would most likely

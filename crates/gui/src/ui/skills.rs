@@ -128,6 +128,7 @@ impl Chat {
             input.set_value("", window, cx);
             input.insert(value, window, cx);
         });
+        self.sync_composer_quotes(cx);
         self.composer
             .update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
