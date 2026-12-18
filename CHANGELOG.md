@@ -13,6 +13,11 @@ This file is also the App tab of https://letronna.ai/changelog.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-18
+
+### Fixed
+- **All** — The built-in settings guide fits on one page again, including the Safari instructions, profiles and project settings.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added

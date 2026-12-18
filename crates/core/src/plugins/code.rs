@@ -1638,7 +1638,9 @@ mod tests {
             letronna.tool("spin", () => { for (;;) {} });
             letronna.tool("grow", () => {
                 const kept = [];
-                for (;;) kept.push(new Array(100000).fill(1));
+                // Grow in fixed chunks so QuickJS can still allocate its
+                // error object when the next chunk exceeds the heap limit.
+                for (;;) kept.push(new Uint8Array(1 << 20));
             });
             letronna.tool("fine", () => "still here");
             "#,
