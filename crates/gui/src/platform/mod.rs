@@ -16,6 +16,7 @@ pub(crate) mod hotkey;
 pub(crate) mod install;
 pub(crate) mod mic;
 pub(crate) mod notify;
+pub(crate) mod open_with;
 pub(crate) mod poster;
 #[cfg(windows)]
 mod toast;

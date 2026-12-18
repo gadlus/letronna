@@ -1123,6 +1123,37 @@ impl Element for Inline {
         }
 
         if !is_selection {
+            // Deliver the context click on mouse down, before a parent can
+            // start a selection or open its own context menu.
+            if self.link_click_handler.is_some() {
+                let links = self.links.clone();
+                let text_layout = text_layout.clone();
+                let hitbox = hitbox.clone();
+                let handler = self.link_click_handler.clone();
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                    if !phase.bubble()
+                        || event.button != MouseButton::Right
+                        || !hitbox.is_hovered(window)
+                    {
+                        return;
+                    }
+                    if let Some(link) =
+                        Self::link_for_position(&text_layout, &links, event.position)
+                    {
+                        cx.stop_propagation();
+                        let click = ClickEvent::Mouse(MouseClickEvent {
+                            down: event.clone(),
+                            up: MouseUpEvent {
+                                button: event.button,
+                                position: event.position,
+                                modifiers: event.modifiers,
+                                click_count: event.click_count,
+                            },
+                        });
+                        handle_link_click(&handler, link.url, click, window, cx);
+                    }
+                });
+            }
             // click to open link
             window.on_mouse_event({
                 let links = self.links.clone();
@@ -1132,7 +1163,10 @@ impl Element for Inline {
                 let link_click_handler = self.link_click_handler.clone();
 
                 move |event: &MouseUpEvent, phase, window, cx| {
-                    if !phase.bubble() || !hitbox.is_hovered(window) {
+                    if !phase.bubble()
+                        || event.button == MouseButton::Right
+                        || !hitbox.is_hovered(window)
+                    {
                         return;
                     }
                     if text_view_state

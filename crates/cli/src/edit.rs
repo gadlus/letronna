@@ -189,6 +189,38 @@ impl Line {
         out
     }
 
+    /// Reveal the pasted blocks in the draft, keeping the cursor and undo.
+    pub fn reveal_pastes(&mut self) -> bool {
+        let expanded = self.expand();
+        if expanded == self.text {
+            return false;
+        }
+        let mut current = self.text.clone();
+        let mut cursor = self.cursor;
+        for (i, paste) in self.pastes.iter().enumerate() {
+            let marker = format!("[Pasted #{} +{} lines]", i + 1, paste.lines);
+            let mut from = 0;
+            while let Some(relative) = current[from..].find(&marker) {
+                let start = from + relative;
+                let start_char = current[..start].chars().count();
+                let marker_len = marker.chars().count();
+                let replacement_len = paste.text.chars().count();
+                if cursor > start_char {
+                    cursor = if cursor < start_char + marker_len {
+                        start_char + (cursor - start_char).min(replacement_len)
+                    } else {
+                        cursor - marker_len + replacement_len
+                    };
+                }
+                current.replace_range(start..start + marker.len(), &paste.text);
+                from = start + paste.text.len();
+            }
+        }
+        self.set_expanded(&expanded);
+        self.go(cursor);
+        true
+    }
+
     pub fn clear(&mut self) {
         if !self.text.is_empty() {
             self.keep(Edit::Other, false);
@@ -753,6 +785,36 @@ mod tests {
         assert_eq!(line.text(), "before [Pasted #1 +3 lines] after");
         // Whole when it goes.
         assert_eq!(line.expand(), "before one\ntwo\nthree after");
+    }
+
+    #[test]
+    fn revealing_with_cursor_inside_marker_clamps_to_pasted_text() {
+        let mut line = typed("é ");
+        line.paste("a\nb");
+        line.go(7);
+        assert!(line.reveal_pastes());
+        assert_eq!(line.text(), "é a\nb");
+        assert_eq!(line.cursor(), 5);
+        assert!(line.undo());
+        assert_eq!(line.cursor(), 7);
+    }
+
+    #[test]
+    fn revealing_pastes_preserves_draft_cursor_and_undo() {
+        let mut line = typed("é ");
+        line.paste("one\ntwo");
+        line.insert_str(" / ");
+        line.paste("three\nfour");
+        line.insert_str(" end");
+        line.go(2 + "[Pasted #1 +2 lines]".chars().count());
+        let before = line.text().to_owned();
+        let expanded = line.expand();
+        assert!(line.reveal_pastes());
+        assert_eq!(line.text(), expanded);
+        assert_eq!(line.cursor(), "é one\ntwo".chars().count());
+        assert!(line.undo());
+        assert_eq!(line.text(), before);
+        assert_eq!(line.expand(), expanded);
     }
 
     #[test]

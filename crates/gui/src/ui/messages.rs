@@ -369,6 +369,7 @@ impl Chat {
                     .overflow_hidden()
                     .child(
                         gpui_base::TextView::markdown(self.text_id("md-cut", index), cut.shown)
+                            .on_link_click(link_handler(cx))
                             .selection_owner(selection_owner.clone())
                             .selectable(selectable)
                             .text_size(px(15.))
@@ -377,6 +378,7 @@ impl Chat {
                     )
                     .into_any_element(),
                 None => gpui_base::TextView::markdown(md, said)
+                    .on_link_click(link_handler(cx))
                     .selection_owner(selection_owner.clone())
                     .selectable(selectable)
                     .text_size(px(15.))
@@ -465,6 +467,7 @@ impl Chat {
             let per_row = per_row - per_row / 8;
             let chat = cx.weak_entity();
             gpui_base::TextView::markdown(md, message.content.clone())
+                .on_link_click(link_handler(cx))
                 .selection_owner(selection_owner.clone())
                 .selectable(selectable)
                 .line_height(leading)
@@ -757,6 +760,7 @@ impl Chat {
                 .text_color(muted)
                 .child(
                     TextView::markdown(self.row_id("aside", 0), reply.content.clone())
+                        .on_link_click(link_handler(cx))
                         .selectable(!window.has_active_dialog(cx))
                         .line_height(px(26.)),
                 )
@@ -1615,6 +1619,7 @@ impl Chat {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         let (open, on_key) = (path.clone(), path.clone());
+        let menu_path = path.clone();
         let body = if picture {
             // Read through the picture cache, held only while shown.
             let blank = {
@@ -1689,6 +1694,18 @@ impl Chat {
             })
             .on_action(move |_: &ToggleRun, window, cx| {
                 open_made(on_key.clone(), still, window, cx)
+            })
+            .context_menu(move |menu, _, _| {
+                let copy = menu_path.clone();
+                let open = menu_path.clone();
+                menu.item(PopupMenuItem::new("Copy path").on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copy.display().to_string()));
+                }))
+                .item(PopupMenuItem::new(open_with_label()).on_click(move |_, _, _| {
+                    if let Err(e) = crate::platform::open_with::open(&open.to_string_lossy()) {
+                        eprintln!("open_with: {e}");
+                    }
+                }))
             })
             .into_any_element()
     }
@@ -1937,6 +1954,7 @@ impl Chat {
             } else {
                 inset.text_sm().child(
                     TextView::markdown(self.text_id("reason", index), message.reasoning.clone())
+                        .on_link_click(link_handler(cx))
                         .selectable(!window.has_active_dialog(cx))
                         .line_height(px(21.)),
                 )
@@ -2548,7 +2566,7 @@ fn made_file(
     let picture = kind(&["png", "jpg", "jpeg", "webp"]);
     let video = kind(&["mp4", "webm", "mov"]);
     let sound = kind(&["mp3", "wav", "ogg", "flac"]);
-    let (open, reveal) = (path.clone(), path.clone());
+    let (open, reveal, copy) = (path.clone(), path.clone(), path.clone());
     let theme = cx.theme();
     let (radius, tile, mark, on_mark) = (
         theme.radius,
@@ -2572,11 +2590,24 @@ fn made_file(
             .bg(tile)
             .into_any_element()
     };
+    let menu_path = path.clone();
     v_flex()
         .ml_2()
         .pl_3()
         .gap_1()
         .items_start()
+        .context_menu(move |menu, _, _| {
+            let copy = menu_path.clone();
+            let open = menu_path.clone();
+            menu.item(PopupMenuItem::new("Copy path").on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copy.display().to_string()));
+            }))
+            .item(PopupMenuItem::new(open_with_label()).on_click(move |_, _, _| {
+                if let Err(e) = crate::platform::open_with::open(&open.to_string_lossy()) {
+                    eprintln!("open_with: {e}");
+                }
+            }))
+        })
         .when(picture || video, |this| {
             let (open, play) = (path.clone(), path.clone());
             this.child(
@@ -2671,6 +2702,17 @@ fn made_file(
                         .icon(Icon::new(AppIcon::Folder))
                         .tooltip("Show in folder")
                         .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
+                )
+                .child(
+                    Button::new(("copy-made-path", index))
+                        .plain(cx)
+                        .xsmall()
+                        .label("Copy path")
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                copy.display().to_string(),
+                            ));
+                        }),
                 ),
         )
 }
@@ -2988,5 +3030,41 @@ mod time_of_day_tests {
     }
 }
 
+/// The label for "open with" menu items: on Linux the system chooser is not
+/// universal, so we fall back to the configured handler and label it plainly.
+pub(crate) fn open_with_label() -> &'static str {
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        "Open"
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        "Open With\u{2026}"
+    }
+}
+
 /// The corners of your message's bubble, the phone's.
 const BUBBLE_RADIUS: Pixels = px(20.);
+
+pub(crate) fn link_handler(
+    cx: &Context<Chat>,
+) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
+    let chat = cx.weak_entity();
+    move |url, event, window, cx| {
+        if let ClickEvent::Mouse(click) = event {
+            if click.down.button == MouseButton::Right {
+                let url = url.to_string();
+                let _ = chat.update(cx, |chat, cx| {
+                    chat.open_link_menu(url, click.down.position, window, cx)
+                });
+                return;
+            }
+            if !matches!(click.up.button, MouseButton::Left | MouseButton::Middle) {
+                return;
+            }
+        }
+        if !matches!(event, ClickEvent::Touch(click) if click.long_press) {
+            cx.open_url(url);
+        }
+    }
+}

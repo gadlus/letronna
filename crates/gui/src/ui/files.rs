@@ -627,7 +627,7 @@ impl Chat {
                             .track_scroll(&self.files.preview_scroll)
                             .px_3()
                             .pb_3()
-                            .child(TextView::markdown(id, text.clone()).selectable(true)),
+                            .child(TextView::markdown(id, text.clone()).selectable(true).on_link_click(crate::ui::messages::link_handler(cx))),
                     )
                     .vertical_scrollbar(&self.files.preview_scroll)
                     .into_any_element()

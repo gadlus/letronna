@@ -271,7 +271,30 @@ impl InlineFlow {
             .when_some(link.clone(), |this, link| {
                 let aux_link = link.clone();
                 let aux_link_click_handler = link_click_handler.clone();
+                let context_link = link.clone();
+                let context_handler = link_click_handler.clone();
                 this.cursor_pointer()
+                    .on_mouse_down(gpui::MouseButton::Right, move |event, window, cx| {
+                        if context_handler.is_some() {
+                            cx.stop_propagation();
+                            let click = gpui::ClickEvent::Mouse(gpui::MouseClickEvent {
+                                down: event.clone(),
+                                up: gpui::MouseUpEvent {
+                                    button: event.button,
+                                    position: event.position,
+                                    modifiers: event.modifiers,
+                                    click_count: event.click_count,
+                                },
+                            });
+                            handle_link_click(
+                                &context_handler,
+                                context_link.url.clone(),
+                                click,
+                                window,
+                                cx,
+                            );
+                        }
+                    })
                     .on_click(move |event, window, cx| {
                         crate::TextSelection::end(window, cx);
                         cx.stop_propagation();
