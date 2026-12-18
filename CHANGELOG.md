@@ -13,6 +13,20 @@ This file is also the App tab of https://letronna.ai/changelog.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
+### Added
+- **App** — Select part of a message and choose **Quote in reply** to include it in your reply. Your draft stays in the composer.
+- **App** — Edit or remove an MCP server directly in Settings.
+- **Terminal** — Type `@` to search the project for a file and select it from the results.
+- **macOS** — Experimental Safari support includes a read-only preview beside the conversation. Use Safari’s own window to interact with the page.
+- **All** — A paired phone can browse project folders on the computer and choose a model before sending the first prompt.
+
+### Fixed
+- **App** — Image generation through a connected ChatGPT plan works with a zero Letronna credit balance.
+- **App** — Scrolling up while an answer streams lets you read earlier messages without jumping back to the bottom.
+- **macOS** — The app includes the terminal helper that answers a paired phone, fixing a second window opening when the phone connected.
+
 ## [1.0.0] - 2026-11-16
 
 ### Added

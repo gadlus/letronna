@@ -871,7 +871,9 @@ impl crate::safari_screenshot::Source for SafariShot<'_> {
         })
     }
     fn scroll_to(&mut self, x: u32, y: u32) -> Result<(), String> {
-        if self.scale == 0 || x % self.scale != 0 || y % self.scale != 0 { return Err("Safari screenshot scroll is not aligned to CSS pixels".into()); }
+        if self.scale == 0 || !x.is_multiple_of(self.scale) || !y.is_multiple_of(self.scale) {
+            return Err("Safari screenshot scroll is not aligned to CSS pixels".into());
+        }
         let (x, y) = (x / self.scale, y / self.scale);
         self.driver.command(reqwest::Method::POST, &["execute", "sync"], Some(&json!({
             "script": "window.scrollTo({left:arguments[0],top:arguments[1],behavior:'instant'});", "args": [x,y]
@@ -1008,7 +1010,19 @@ fn safari_run(tool: &str, args: &Value, ctx: &ToolContext) -> Result<String, Str
                 session.driver.command(Method::POST, &["frame"], Some(&json!({"id": {(ELEMENT): frame}})))?;
             }
             if safari_origin(&session.driver)? != target.origin { session.refs.clear(); return Err("Frame origin changed; look again.".into()); }
-            let current = session.driver.command(Method::POST, &["execute", "sync"], Some(&json!({"script":"const e=arguments[0]; return e.isConnected ? e.outerHTML : null;", "args":[{(ELEMENT): id}]}))).map_err(|e| { if safari_ref_error(&e) { session.refs.clear(); recoverable = true; } e })?;
+            let current = session.driver.command(
+                Method::POST,
+                &["execute", "sync"],
+                Some(&json!({
+                    "script": "const e=arguments[0]; return e.isConnected ? e.outerHTML : null;",
+                    "args": [{(ELEMENT): id}]
+                })),
+            ).inspect_err(|e| {
+                if safari_ref_error(e) {
+                    session.refs.clear();
+                    recoverable = true;
+                }
+            })?;
             if current.as_str() != Some(&fingerprint) { session.refs.clear(); recoverable = true; return Err("The element changed; look again before clicking.".into()); }
             if ctx.cancel.is_set() { return Err("Stopped before Safari click; session closed.".into()); }
             session.refs.clear();
@@ -1101,11 +1115,15 @@ fn safari_run(tool: &str, args: &Value, ctx: &ToolContext) -> Result<String, Str
     }
     Ok(format!("Safari: {}\n\n{}\n\nClickable elements:\n{}\n\n{SAFARI_DOWNLOADS}", session.page, cut(text.as_str().unwrap_or_default(), PAGE_CHARS), lines.join("\n")))
     })();
-    if let Some(session) = state.as_ref() {
-        if let Err(error) = session.driver.command(reqwest::Method::POST, &["frame"], Some(&json!({"id": null}))) {
-            safari_remove_session(&mut state);
-            return Err(format!("Could not restore Safari's top frame; session closed: {error}"));
-        }
+    if let Some(session) = state.as_ref()
+        && let Err(error) = session.driver.command(
+            reqwest::Method::POST,
+            &["frame"],
+            Some(&json!({"id": null})),
+        )
+    {
+        safari_remove_session(&mut state);
+        return Err(format!("Could not restore Safari's top frame; session closed: {error}"));
     }
     if done.is_err() && (!recoverable || ctx.cancel.is_set()) { safari_remove_session(&mut state); }
     done
@@ -3799,14 +3817,14 @@ pub fn forget(conversation: u64) {
         }
     }
     std::thread::spawn(move || {
-        if let Ok(mut safari) = safari_state().lock() {
-            if safari.as_ref().is_some_and(|s| s.owner == owner_of(conversation)) {
-                let _guard = safari_preview_lock().lock().unwrap_or_else(|e| e.into_inner());
-                if safari.as_ref().is_some_and(|s| s.owner == owner_of(shown().load(Ordering::SeqCst))) {
-                    safari_invalidate();
-                }
-                *safari = None;
+        if let Ok(mut safari) = safari_state().lock()
+            && safari.as_ref().is_some_and(|s| s.owner == owner_of(conversation))
+        {
+            let _guard = safari_preview_lock().lock().unwrap_or_else(|e| e.into_inner());
+            if safari.as_ref().is_some_and(|s| s.owner == owner_of(shown().load(Ordering::SeqCst))) {
+                safari_invalidate();
             }
+            *safari = None;
         }
         if let Ok(mut all) = state().lock() {
             all.forget(conversation);

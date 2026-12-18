@@ -2447,10 +2447,10 @@ impl Chat {
             .turn
             .as_ref()
             .is_some_and(|t| t.connection.remote.is_none());
-        if typed_here {
-            if let Some(id) = self.streaming_id {
-                crate::ui::composer::return_blocked(&mut self.returned_follow_ups, id, prompt, draft);
-            }
+        if typed_here
+            && let Some(id) = self.streaming_id
+        {
+            crate::ui::composer::return_blocked(&mut self.returned_follow_ups, id, prompt, draft);
         }
         self.error = Some(why);
         self.save();

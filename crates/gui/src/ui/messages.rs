@@ -69,9 +69,7 @@ impl QuoteSelection {
 
 /// Append a Markdown blockquote without changing the draft already written.
 fn quote_for_reply(draft: &str, selection: &str) -> String {
-    let prefix = if draft.is_empty() {
-        ""
-    } else if draft.ends_with("\n\n") {
+    let prefix = if draft.is_empty() || draft.ends_with("\n\n") {
         ""
     } else if draft.ends_with('\n') {
         "\n"
@@ -2744,8 +2742,8 @@ mod tests {
         // Rendered Markdown need not be a literal substring of its source.
         assert!(QuoteSelection::from_gesture(1, 0, &message, "rendered text".into(), true).is_some());
         let quote = QuoteSelection::from_gesture(1, 0, &message, "first".into(), true).unwrap();
-        assert!(quote.valid_for(1, &[message.clone()]));
-        assert!(!quote.valid_for(2, &[message.clone()]));
+        assert!(quote.valid_for(1, std::slice::from_ref(&message)));
+        assert!(!quote.valid_for(2, std::slice::from_ref(&message)));
         assert!(!quote.valid_for(1, &[]));
         let mut changed = message.clone();
         changed.content.push('!');
