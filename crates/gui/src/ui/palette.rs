@@ -537,13 +537,8 @@ impl Chat {
             .collect();
 
         let (on, using) = self.store.model(self.store.active);
-        let mut models = self.models.clone();
-        // The model in use is listed even when its gateway did not offer it,
-        // as the model menu lists it.
-        if !using.is_empty() && !models.iter().any(|(g, m)| g == on && m == using) {
-            models.insert(0, (on.to_owned(), using.to_owned()));
-        }
-        let models = models
+        let models = self
+            .models_named("")
             .into_iter()
             .map(|(gateway, id)| Row {
                 detail: gateway.clone().into(),

@@ -341,6 +341,9 @@ pub struct Settings {
     /// which follows whichever gateway the current model is on.
     #[serde(default)]
     pub custom_endpoint: String,
+    /// Extra picker entries for Custom and user-added gateways, by gateway name.
+    #[serde(default)]
+    pub custom_models: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub presence: String,
     /// The mode a session starts in. Saves from before the modes kept
@@ -692,6 +695,7 @@ impl Default for Settings {
             jev_model: String::new(),
             gateway: String::new(),
             custom_endpoint: String::new(),
+            custom_models: Default::default(),
             presence: String::new(),
             mode: crate::gate::Mode::Default,
             effort: String::new(),
@@ -724,6 +728,41 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn set_custom_models(&mut self, gateway: &str, text: &str) {
+        let mut ids = Vec::new();
+        for id in text.split([',', '\n']).map(str::trim) {
+            if !id.is_empty() && !ids.iter().any(|saved| saved == id) {
+                ids.push(id.to_owned());
+            }
+        }
+        if ids.is_empty() {
+            self.custom_models.remove(gateway);
+        } else {
+            self.custom_models.insert(gateway.into(), ids);
+        }
+    }
+
+    /// A server may accept a model it doesn't advertise, or have no list
+    /// at all. Keep its default reachable after switching away from it.
+    pub fn add_custom_models(&self, models: &mut Vec<(String, String)>) {
+        for gateway in self.custom_gateways() {
+            let default = (self.gateway == gateway).then_some(&self.model);
+            let saved = self.custom_models.get(gateway).into_iter().flatten();
+            for id in default.into_iter().chain(saved) {
+                if !id.is_empty() && !models.iter().any(|(g, m)| g == gateway && m == id) {
+                    models.push((gateway.into(), id.clone()));
+                }
+            }
+        }
+    }
+
+    pub fn custom_gateways(&self) -> impl Iterator<Item = &'static str> {
+        let custom = (!self.custom_endpoint.trim().is_empty()).then_some("Custom");
+        custom
+            .into_iter()
+            .chain(crate::gateway::own().into_iter().map(|g| g.name))
+    }
+
     /// Whether turns check their edits: switched on, and with `run_command`
     /// left on, since the check is asked for with it.
     pub fn verifies_edits(&self) -> bool {
@@ -1138,6 +1177,10 @@ impl Store {
     pub fn choose_model(&mut self, index: usize, gateway: &str, model: &str) {
         self.settings.gateway = gateway.to_owned();
         self.settings.model = model.to_owned();
+        self.choose_session_model(index, gateway, model);
+    }
+
+    pub fn choose_session_model(&mut self, index: usize, gateway: &str, model: &str) {
         if let Some(conversation) = self.conversations.get_mut(index) {
             conversation.gateway = Some(gateway.to_owned());
             conversation.model = Some(model.to_owned());
@@ -7026,6 +7069,46 @@ pub(crate) mod tests {
         assert_eq!(store.model(0), ("OpenRouter", "b/second"));
         // As does a session that is not there.
         assert_eq!(store.model(9), ("OpenRouter", "b/second"));
+    }
+
+    #[test]
+    fn saved_models_are_extra_choices_only_on_their_gateway() {
+        let mut settings = Settings {
+            gateway: "Custom".into(),
+            model: "default".into(),
+            custom_endpoint: "http://localhost:8000/v1".into(),
+            ..Settings::default()
+        };
+        settings.set_custom_models("Custom", " a, , b/c:1, a, default, ");
+        let json = serde_json::to_vec(&settings).unwrap();
+        let mut back = read_settings(&json).unwrap();
+        assert_eq!(back.custom_models["Custom"], ["a", "b/c:1", "default"]);
+        let mut models = vec![
+            ("OpenAI".into(), "a".into()),
+            ("Custom".into(), "b/c:1".into()),
+        ];
+        back.add_custom_models(&mut models);
+        assert_eq!(models.len(), 4);
+        assert_eq!(models[2], ("Custom".into(), "default".into()));
+        assert_eq!(models[3], ("Custom".into(), "a".into()));
+        back.set_custom_models("Custom", ", ");
+        assert!(back.custom_models.is_empty());
+        back.custom_endpoint.clear();
+        models.clear();
+        back.add_custom_models(&mut models);
+        assert!(models.is_empty());
+    }
+
+    #[test]
+    fn a_session_pick_leaves_the_default_for_new_chats() {
+        let mut store = Store::default();
+        store.settings.custom_endpoint = "http://localhost:8000/v1".into();
+        store.conversations.push(numbered(1));
+        store.choose_model(0, "OpenAI", "default");
+        store.choose_session_model(0, "Custom", "other");
+        store.conversations.push(numbered(2));
+        assert_eq!(store.model(0), ("Custom", "other"));
+        assert_eq!(store.model(1), ("OpenAI", "default"));
     }
 
     #[test]

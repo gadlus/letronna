@@ -1434,8 +1434,8 @@ impl Chat {
         .detach();
     }
 
-    /// A model and the gateway it is on, chosen together, for the session on
-    /// screen and new sessions.
+    /// Custom servers can have several hand-entered IDs. Switching between
+    /// them in a chat must leave the Model page's default intact.
     pub(crate) fn choose_model(
         &mut self,
         gateway: String,
@@ -1454,9 +1454,15 @@ impl Chat {
             );
             return;
         }
-        self.model
-            .update(cx, |input, cx| input.set_value(id.clone(), window, cx));
-        self.store.choose_model(self.store.active, &gateway, &id);
+        let setup = self.show_setup == Some(self.store.conversations[self.store.active].id);
+        if !setup && (gateway == "Custom" || is_own(&gateway)) {
+            self.store
+                .choose_session_model(self.store.active, &gateway, &id);
+        } else {
+            self.model
+                .update(cx, |input, cx| input.set_value(id.clone(), window, cx));
+            self.store.choose_model(self.store.active, &gateway, &id);
+        }
         // A text model means chatting again.
         let here = self.store.conversations[self.store.active].id;
         self.media_kinds.remove(&here);

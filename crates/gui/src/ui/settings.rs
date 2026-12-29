@@ -207,6 +207,7 @@ impl Chat {
             change_own(&editing, &address).map(|_| ())
         } else if gateway(&editing).base.is_empty() && address.is_empty() {
             self.store.settings.custom_endpoint.clear();
+            self.store.settings.custom_models.remove("Custom");
             Ok(())
         } else if gateway(&editing).base.is_empty() {
             own_base(&address).map(|base| self.store.settings.custom_endpoint = base)
@@ -273,6 +274,8 @@ impl Chat {
             };
             if let Err(why) = removed {
                 self.error = Some(why);
+            } else if self.store.settings.custom_models.remove(name).is_some() {
+                self.save();
             }
             self.keys = letronna_core::store::load_keys();
             self.gateway_pick.update(cx, |g, cx| {
@@ -286,6 +289,7 @@ impl Chat {
         if gateway(name).base.is_empty() {
             self.store.settings.custom_endpoint.clear();
         }
+        self.store.settings.custom_models.remove(name);
         self.write_keys(key_slot(name));
         self.save();
         self.gateway_pick.update(cx, |g, cx| {
@@ -785,9 +789,13 @@ impl Chat {
         cx.notify();
     }
 
-    /// The Model page's Save: the default model, and the session on screen's
-    /// when it was changed here, as a pick from the composer changes both.
-    pub(crate) fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Changing the default here also changes the session on screen.
+    fn apply_settings(
+        &mut self,
+        extra: &[(&str, Entity<InputState>)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let listed = self.fallbacks.read(cx).value().to_string();
         let listed: Vec<String> = (listed.split(','))
             .map(str::trim)
@@ -804,6 +812,11 @@ impl Chat {
                 return;
             }
         };
+        for (gateway, input) in extra {
+            self.store
+                .settings
+                .set_custom_models(gateway, &input.read(cx).value());
+        }
         self.store.settings.fallbacks = fallbacks.iter().map(ToString::to_string).collect();
         // A model of the user's own names sessions; cleared, back to the
         // automatic choice unless a card was picked.
@@ -1185,6 +1198,7 @@ impl Chat {
                 &self.naming_model,
                 &self.store.settings,
                 &chat,
+                window,
                 cx,
             )
             .into_any_element(),
@@ -2202,14 +2216,37 @@ fn model_page(
     naming_model: &Entity<InputState>,
     settings: &Settings,
     chat: &Entity<Chat>,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Div {
     let save = chat.clone();
+    let mut extra = Vec::new();
+    let mut fields = Vec::new();
+    for gateway in settings.custom_gateways() {
+        let key = SharedString::from(format!("custom-models-{gateway}"));
+        let input = window.use_keyed_state(key, cx, |window, cx| {
+            let saved = settings
+                .custom_models
+                .get(gateway)
+                .map(|ids| ids.join(", "))
+                .unwrap_or_default();
+            InputState::new(window, cx)
+                .placeholder("model-a, model-b")
+                .default_value(saved)
+        });
+        fields.push(v_flex().gap_1()
+            .child(div().text_xs().text_color(cx.theme().muted_foreground)
+                .child(format!("Additional models · {gateway}")))
+            .child(Input::new(&input))
+            .child(div().text_xs().text_color(cx.theme().muted_foreground)
+                .child("Separate model IDs with commas. Picking one changes only the current chat.")));
+        extra.push((gateway, input));
+    }
     v_flex()
         .gap_4()
         .child(heading(
             "Model",
-            "The model used for new messages. Pick from the composer, or type an id here.",
+            "The default for new chats. Changing it here also updates this chat.",
             cx,
         ))
         .child(
@@ -2218,6 +2255,7 @@ fn model_page(
                 .child(label("Default model", cx))
                 .child(Input::new(model)),
         )
+        .children(fields)
         .child(
             v_flex()
                 .gap_1()
@@ -2243,7 +2281,7 @@ fn model_page(
                     .small()
                     .label("Save")
                     .on_click(move |_, window, cx| {
-                        save.update(cx, |this, cx| this.apply_settings(window, cx))
+                        save.update(cx, |this, cx| this.apply_settings(&extra, window, cx))
                     }),
             ),
         )

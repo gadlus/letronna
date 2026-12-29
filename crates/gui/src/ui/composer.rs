@@ -382,7 +382,9 @@ impl Chat {
     /// provider's accounts.
     fn listed_models(&self) -> Vec<(String, String)> {
         let (on, current) = self.store.model(self.store.active);
-        letronna_core::gateway::one_per_provider(self.models.clone(), (on, current))
+        let mut models = self.models.clone();
+        self.store.settings.add_custom_models(&mut models);
+        letronna_core::gateway::one_per_provider(models, (on, current))
     }
 
     /// A chip for each provider over the model list, and All, to narrow it
@@ -437,8 +439,7 @@ impl Chat {
         let query = query.to_lowercase();
         // A model on several accounts of one provider is listed once: the
         // router moves to the others when that one runs out.
-        let mut ids =
-            letronna_core::gateway::one_per_provider(self.models.clone(), (&on, &current));
+        let mut ids = self.listed_models();
         // The model in use stays on the list even when its gateway did not
         // offer it, or the picker could not show what is picked.
         if !current.is_empty() && !ids.iter().any(|(g, m)| *g == on && *m == current) {
