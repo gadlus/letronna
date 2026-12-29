@@ -601,7 +601,7 @@ fn matches<'a>(text: &str, added: &'a Added) -> Vec<Row<'a>> {
         under: "",
         name: c.name,
         kind: "",
-        blurb: c.blurb,
+        blurb: letronna_core::i18n::tr(c.blurb),
     });
     let typed = text.len() > 1;
     let skills = added.skills.iter().filter(|_| typed).map(row("skill · "));

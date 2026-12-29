@@ -53,6 +53,7 @@ mod grep;
 pub mod headless;
 pub mod history;
 pub mod hooks;
+pub mod i18n;
 pub mod import;
 pub mod inbox;
 pub mod info;

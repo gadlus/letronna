@@ -88,6 +88,7 @@ impl Chat {
             Nav::New => (Icon::new(AppIcon::SquarePen), "New session"),
             Nav::Page(page) => (Icon::new(page_icon(page)), page.title()),
         };
+        let label = tr(label);
         let up = at.checked_sub(1).and_then(|up| handles.get(up)).cloned();
         let down = handles.get(at + 1).cloned();
         let row = h_flex()
@@ -234,7 +235,7 @@ impl Chat {
                 .when(on, |this| this.bg(accent))
                 .hover(move |s| s.bg(accent.opacity(0.6)))
                 .tooltip(move |window, cx| {
-                    gpui_component::tooltip::Tooltip::new(tip).build(window, cx)
+                    gpui_component::tooltip::Tooltip::new(tr(tip)).build(window, cx)
                 })
                 .child(Icon::new(icon).size_4().text_color(tint))
         };
@@ -295,7 +296,7 @@ impl Chat {
             .when(self.settings_open, |this| this.bg(accent))
             .hover(move |s| s.bg(accent.opacity(0.6)))
             .tooltip(|window, cx| {
-                gpui_component::tooltip::Tooltip::new("Settings")
+                gpui_component::tooltip::Tooltip::new(tr("Settings"))
                     .action(&OpenSettings, None)
                     .build(window, cx)
             })
@@ -358,7 +359,7 @@ impl Chat {
             .font_family(HEADING_FONT)
             .font_weight(FontWeight::MEDIUM)
             .text_color(cx.theme().muted_foreground)
-            .child(label)
+            .child(tr(label))
     }
 
     /// A session row; `picked` rings it as the one the sidebar's keys are on.
@@ -409,7 +410,7 @@ impl Chat {
                     .size_4()
                     .text_color(cx.theme().sidebar_foreground),
             )
-            .tooltip("More")
+            .tooltip(tr("More"))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.open_session_menu(id, event.position(), window, cx);
@@ -815,7 +816,7 @@ impl Chat {
                             .text_xs()
                             .font_family(HEADING_FONT)
                             .text_color(cx.theme().muted_foreground)
-                            .child(b),
+                            .child(tr(b)),
                     );
                 }
                 sessions = sessions.child(self.session_row(i, now, keyed == Some(i), cx));
@@ -831,9 +832,9 @@ impl Chat {
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(if none_yet {
-                        "No sessions yet"
+                        tr("No sessions yet")
                     } else {
-                        "No sessions match"
+                        tr("No sessions match")
                     }),
             );
         }

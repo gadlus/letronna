@@ -274,6 +274,7 @@ impl Chat {
         self.discord_bot_name = None;
         self.draft_for = store.conversations[store.active].id;
         self.store = store;
+        self.apply_language(window, cx);
         self.keys = keys;
         self.media_choices = letronna_core::media::choices();
         self.skills = skills;

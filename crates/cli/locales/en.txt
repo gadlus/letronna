@@ -1,0 +1,102 @@
+Letronna — a small agent in your terminal
+
+  letronna                 open a conversation
+  letronna -p "question"    ask once and exit
+  letronna --continue      pick up this folder's most recent session
+  letronna --resume        choose from the recent sessions
+  letronna --resume <id>   open that session, by the id /where shows
+  letronna --bg "task"     work on it in the background, terminal closed
+  letronna sessions        what is working in the background
+  letronna attach <id>     watch one, and answer what it asks
+  letronna logs <id>       what a session has done so far
+  letronna stop <id>       stop one working in the background
+  letronna gui             open the window instead
+  letronna serve           answer chat apps and run schedules, no window
+  letronna setup           name, sign in, provider, model, install
+  letronna update          install the newest version
+  letronna doctor          check the setup, the disk and the gateway
+  letronna cloud           run a task on Letronna's servers (Pro)
+  letronna wallet          the wallet the agent pays from, and its limits
+  letronna local           models that run on this computer: get one, or add
+                           one from a Hugging Face link
+  letronna mcp             add, list, get or remove MCP servers
+  letronna mcp serve       offer the browser, media and search tools over MCP
+  letronna acp             serve an editor over the Agent Client Protocol
+  letronna --uninstall     take it off again
+
+Options
+  -p, --print <prompt>     ask one question, print the answer, exit
+  -c, --continue           resume this folder's most recent session
+  -r, --resume [id]        choose a session, or open the one with this id
+      --fork-session       with -c or -r <id>: carry on in a copy of it,
+                           leaving that session as it was
+      --name <name>        name the session, new or carried on
+      --bg                 work in the background: says the session's id
+                           and leaves it working with the terminal closed
+      --worktree           work in a git worktree of its own, on a branch
+                           made from HEAD, leaving your checkout alone
+      --mode <mode>        how much runs without asking: default, accept-edits,
+                           plan, auto, dont-ask or bypass
+      --yes                --mode bypass: run tools without asking, bar risky ones
+      --plan               --mode plan: read and search only; never change files
+      --model <id>         this session's model, leaving the default as it is
+      --gateway <name>     the gateway that model is on
+      --effort <level>     how hard it thinks in this session, or auto
+      --memory <when>      when this session saves to memory: when-asked,
+                           ask (a yes for each save) or auto
+      --memory-scope <where>
+                           where it keeps memory and what of it it loads:
+                           auto (everywhere), project or chat
+      --private            a new private chat: only its own notes load, and
+                           it saves to them only when asked
+      --system-prompt <text>
+                           this run's instructions in place of Letronna's
+                           own; the project's, the skills and memory still
+                           load
+      --system-prompt-file <file>
+                           the same, read from a file
+      --append-system-prompt <text>
+                           instructions this run adds after all the rest
+      --append-system-prompt-file <file>
+                           the same, read from a file
+      --add-dir <folder>   a folder the session reads and changes as it does
+                           the project, for this run; once per folder
+      --offline            with doctor: leave the network alone
+      --dump-config        print the settings and limits a -p run in a new
+                           session gets with the same flags, as JSON
+  -h, --help               this
+  -V, --version            which version this is
+
+With -p
+      --output <form>      text (the answer), json, or stream-json
+      --max-rounds <n>     tool rounds a message gets before it stops (100)
+      --model <name>       use this model instead of the one set up
+      --tools <a,b>        only these tools, by name
+      --budget <tokens>    stop once this many tokens are spent, over every
+                           message the run is sent
+      --input-format <form>
+                           text (the question), or stream-json: messages,
+                           interrupts and answers as JSON lines on stdin
+      --permission-prompt-tool stdio
+                           with stream-json in, ask stdin about each call
+                           that needs a yes
+  LETRONNA_DEADLINE=<s>    in the environment, the seconds a question may
+                           take, or with stream-json in the whole run: at 80%
+                           it is told to write its outputs, and at the end it
+                           stops
+      --json-schema <file>
+                           answer in JSON this schema checks, printed alone,
+                           or as "value" with --output json; the schema
+                           itself can stand in for the file; a new session
+                           only, so not with -c, -r or stream-json in
+
+With -p, and in the terminal with LETRONNA_DISPOSABLE=1, from the
+environment, saving none of it
+  AGENT_BASE_URL           ask this OpenAI-compatible server instead of the
+                           gateway set up, unless --gateway names one
+  AGENT_API_KEY            the key to send it
+  AGENT_MODEL              the model to ask, unless --model names one
+  LETRONNA_PROMPT_RULES    rules to leave out of the system prompt of a run
+                           nobody watches, as -compute,-done, for measuring
+                           what each is worth; a wrong id stops the run and
+                           lists them

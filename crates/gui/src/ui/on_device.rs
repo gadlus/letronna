@@ -356,7 +356,7 @@ impl Chat {
                     .framed(cx)
                     .xsmall()
                     .icon(Icon::new(AppIcon::Download))
-                    .label("Get")
+                    .label(tr("Get"))
                     // Still there to say why when clicked, but quiet: it
                     // cannot run here.
                     .when(!self.runs_here(entry), |button| {
@@ -413,7 +413,7 @@ impl Chat {
                 .child(
                     div()
                         .font_weight(FontWeight::MEDIUM)
-                        .child("On this computer"),
+                        .child(tr("On this computer")),
                 )
                 .child(self.manage_link("on-device-manage", "Manage…", cx)),
         );
@@ -445,7 +445,7 @@ impl Chat {
     /// The picker's last line while nothing is downloaded: where to get a
     /// model that runs offline, and which one suits this computer.
     pub(crate) fn on_device_hint(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let said = "Run models offline on this computer";
+        let said = tr("Run models offline on this computer");
         h_flex()
             .mt_1()
             .px_2()
@@ -465,7 +465,7 @@ impl Chat {
                     .child(Icon::new(AppIcon::Cpu).size_3())
                     .child(div().truncate().child(said)),
             )
-            .child(self.manage_link("on-device-hint", "Get…", cx))
+            .child(self.manage_link("on-device-hint", tr("Get…"), cx))
     }
 
     fn picker_row(
@@ -730,7 +730,7 @@ impl Chat {
                             .text_sm()
                             .font_family(HEADING_FONT)
                             .font_weight(FontWeight::MEDIUM)
-                            .child("This computer"),
+                            .child(tr("This computer")),
                     ),
             );
         let Some(machine) = self.machine.as_ref() else {
@@ -847,7 +847,7 @@ impl Chat {
                         Button::new(("od-use", i))
                             .framed(cx)
                             .xsmall()
-                            .label("Use")
+                            .label(tr("Use"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.choose_model(
                                     on_device::NAME.into(),

@@ -768,17 +768,15 @@ impl Chat {
                 .auto_grow(1, 6)
                 .placeholder(greeting)
         });
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions…"));
+        let search = cx.new(|cx| InputState::new(window, cx));
         let endpoint =
             cx.new(|cx| InputState::new(window, cx).default_value(store.settings.endpoint.clone()));
         let model = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Model ID")
                 .default_value(store.settings.model.clone())
         });
         let fallbacks = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("None. Such as gpt-5-mini, OpenRouter:deepseek/deepseek-chat")
                 .default_value(store.settings.fallbacks.join(", "))
         });
         let naming_model = cx.new(|cx| {
@@ -787,17 +785,15 @@ impl Chat {
                 model => model.to_owned(),
             };
             InputState::new(window, cx)
-                .placeholder("A model on the chat's gateway, such as gpt-5-mini")
                 .default_value(own)
         });
         let key = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("API key")
                 .masked(true)
                 .default_value(saved_key)
         });
         let gateway_name =
-            cx.new(|cx| InputState::new(window, cx).placeholder("A name, like LM Studio"));
+            cx.new(|cx| InputState::new(window, cx));
         let hotkey = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(crate::platform::hotkey::DEFAULT)
@@ -816,22 +812,21 @@ impl Chat {
         let keep_days = cx.new(|cx| {
             let days = store.settings.keep_days;
             InputState::new(window, cx)
-                .placeholder("Never")
                 .default_value(if days == 0 {
                     String::new()
                 } else {
                     days.to_string()
                 })
         });
-        let model_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
+        let model_search = cx.new(|cx| InputState::new(window, cx));
         let gateway_pick = cx.new(|_| store.settings.gateway.clone());
         let presence_pick = cx.new(|_| store.settings.presence.clone());
         let settings_page = cx.new(|_| "Accounts");
         let memory = cx.new(|cx| crate::ui::memory::MemoryPage::new(window, cx));
-        let rename = cx.new(|cx| InputState::new(window, cx).placeholder("Session name"));
-        let answer = cx.new(|cx| InputState::new(window, cx).placeholder("Your answer…"));
+        let rename = cx.new(|cx| InputState::new(window, cx));
+        let answer = cx.new(|cx| InputState::new(window, cx));
         let deny_reason =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Why not? (optional)"));
+            cx.new(|cx| InputState::new(window, cx));
         let job_name = cx.new(|cx| InputState::new(window, cx).placeholder("Morning check"));
         let token_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -1332,6 +1327,7 @@ impl Chat {
             async {}
         });
         this._subscriptions.push(quitting);
+        this.apply_language(window, cx);
         this.load_models(window, cx);
         // Downloads redraw their rings, and the verdicts on models to get
         // need a look at this computer, taken off this thread.
@@ -1375,6 +1371,25 @@ impl Chat {
             )),
         );
         this
+    }
+
+    pub(crate) fn apply_language(&self, window: &mut Window, cx: &mut Context<Self>) {
+        letronna_core::i18n::select(&self.store.settings.language);
+        for (field, text) in [
+            (&self.search, "Search sessions…"),
+            (&self.model, "Model ID"),
+            (&self.fallbacks, "None. Such as gpt-5-mini, OpenRouter:deepseek/deepseek-chat"),
+            (&self.naming_model, "A model on the chat's gateway, such as gpt-5-mini"),
+            (&self.key, "API key"),
+            (&self.gateway_name, "A name, like LM Studio"),
+            (&self.keep_days, "Never"),
+            (&self.model_search, "Search models…"),
+            (&self.rename, "Session name"),
+            (&self.answer, "Your answer…"),
+            (&self.deny_reason, "Why not? (optional)"),
+        ] {
+            field.update(cx, |input, cx| input.set_placeholder(tr(text), window, cx));
+        }
     }
 
     pub(crate) fn load_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1424,7 +1439,11 @@ impl Chat {
                     }
                     // One gateway failing still leaves the others usable.
                     this.gateway_error = (!errors.is_empty()).then(|| errors.join(" · "));
-                    if this.models.is_empty() {
+                    if this.models.is_empty()
+                        && !this.store.settings.custom_gateways().any(|gateway| {
+                            this.store.settings.custom_models.contains_key(gateway)
+                        })
+                    {
                         this.error = this.gateway_error.clone();
                     }
                     cx.notify();

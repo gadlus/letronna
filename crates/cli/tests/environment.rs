@@ -226,3 +226,43 @@ fn a_model_named_for_a_routed_run_is_not_pinned_on_the_session() {
     assert_eq!(meta.get("model"), None, "{meta}");
     assert_eq!(meta.get("gateway"), None, "{meta}");
 }
+
+#[test]
+fn help_and_usage_errors_follow_the_saved_language() {
+    let (data, work) = scratch("language");
+    let run = |argument: &str| {
+        Command::new(env!("CARGO_BIN_EXE_letronna"))
+            .current_dir(&work)
+            .env("AGENT_DATA_DIR", &data)
+            .arg(argument)
+            .output()
+            .unwrap()
+    };
+    for (language, heading, unknown) in [
+        ("zh-CN", "终端里的轻量智能助手", "未知选项"),
+        ("en", "a small agent in your terminal", "Unknown option"),
+        (
+            "unsupported",
+            "a small agent in your terminal",
+            "Unknown option",
+        ),
+    ] {
+        let settings = json!({"model": "", "endpoint": "", "language": language});
+        std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+        let help = run("--help");
+        assert!(help.status.success());
+        let text = String::from_utf8(help.stdout).unwrap();
+        assert!(text.contains(heading), "{text}");
+        for option in [
+            "--continue",
+            "--model",
+            "--permission-prompt-tool",
+            "AGENT_API_KEY",
+        ] {
+            assert!(text.contains(option), "{option}");
+        }
+        let error = run("--unknown-option");
+        assert_eq!(error.status.code(), Some(2));
+        assert!(String::from_utf8(error.stderr).unwrap().contains(unknown));
+    }
+}

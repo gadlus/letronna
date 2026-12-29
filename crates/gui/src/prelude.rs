@@ -18,3 +18,4 @@ pub(crate) use crate::{app::*, assets::*, plugins, theme::*, ui::NoHover};
 pub(crate) use letronna_core::chat::{self as backend, Connection, Event, Message};
 pub(crate) use letronna_core::gateway::*;
 pub(crate) use letronna_core::store::*;
+pub(crate) use letronna_core::i18n::tr;

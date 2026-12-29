@@ -1682,15 +1682,12 @@ impl Runner {
             }
         }
 
-        let question = format!("Letronna wants to {}", intent(&call.name, &summary));
+        let question = letronna_core::i18n::approval("Letronna", &call.name, &summary);
         // Offered only where a rule could cover the call, as the third
         // choice, so the others keep their places.
         // A call asked about each time, as a sign-in is, offers neither.
         let each_time = tools::asked_each_time(&call.name);
         let rule = permissions::suggest(&call, &ctx).filter(|_| !each_time);
-        let here = rule
-            .as_ref()
-            .map(|rule| format!("Yes, and always allow `{}` here", rule.pattern));
         // A memory save can be kept somewhere else than its card says it
         // goes, which is the first place offered.
         let places = match call.name.as_str() {
@@ -1708,13 +1705,29 @@ impl Runner {
         if gate::grants_for_session(&call.name, &args) && !each_time {
             choices.push("Yes, and stop asking for this");
         }
-        choices.extend(here.as_deref());
+        if rule.is_some() {
+            choices.push("Yes, and always allow `{}` here");
+        }
         choices.extend(["No, tell it why not", "No, and stop here"]);
         // In a linked editor too, as the whole file beside the question.
         let shown = crate::ide::show_change(&call.name, &call.id, &call.arguments, &ctx);
         // It comes up while the model works, under whatever is being typed:
         // an enter or a digit meant for that must not be taken for a yes.
-        let picked = self.bar.interject(&question, detail, &choices);
+        // Match the original decisions by index regardless of display language.
+        let labels: Vec<_> = choices
+            .iter()
+            .map(|&choice| {
+                let label = letronna_core::i18n::tr(choice);
+                match (&rule, choice) {
+                    (Some(rule), "Yes, and always allow `{}` here") => {
+                        label.replace("{}", &rule.pattern)
+                    }
+                    _ => label.to_owned(),
+                }
+            })
+            .collect();
+        let labels: Vec<_> = labels.iter().map(String::as_str).collect();
+        let picked = self.bar.interject(&question, detail, &labels);
         let picked = picked.and_then(|at| choices.get(at).copied());
         crate::ide::answered(
             shown,
@@ -1740,7 +1753,7 @@ impl Runner {
                 render::tool(&call.name, &summary, "declined", true);
                 // None when the user left instead, which ends the turn as
                 // stopping here does.
-                let Some(reason) = self.bar.reason("Why not?") else {
+                let Some(reason) = self.bar.reason(letronna_core::i18n::tr("Why not?")) else {
                     return Ok(false);
                 };
                 turn.finish_call(Err(tools::declined(&reason)));
@@ -2312,11 +2325,8 @@ fn ask_about(bar: &mut Bar, request: &Request) -> Decision {
     ctx.conversation = request.root;
     hooks::card(ctx, &call.name);
     let summary = tools::summary(&call.name, &call.arguments);
-    let question = format!(
-        "Helper {} wants to {}",
-        request.label,
-        intent(&call.name, &summary)
-    );
+    let who = letronna_core::i18n::tr("Helper {}").replace("{}", &request.label);
+    let question = letronna_core::i18n::approval(&who, &call.name, &summary);
     // Why its gate could not decide it, such as the judge being unsure, first.
     let why = (!request.why.is_empty()).then(|| request.why.clone());
     let detail = why
@@ -2324,12 +2334,12 @@ fn ask_about(bar: &mut Bar, request: &Request) -> Decision {
         .chain(card_lines(&request.preview))
         .collect();
     // Offered only where a rule could cover later calls, naming it.
-    let for_run = request
-        .for_run()
-        .map(|pattern| format!("Yes, and stop asking it for `{pattern}`"));
-    let mut choices = vec!["Yes"];
+    let for_run = request.for_run().map(|pattern| {
+        letronna_core::i18n::tr("Yes, and stop asking it for `{}`").replace("{}", pattern)
+    });
+    let mut choices = vec![letronna_core::i18n::tr("Yes")];
     choices.extend(for_run.as_deref());
-    choices.push("No");
+    choices.push(letronna_core::i18n::tr("No"));
     match bar.interject(&question, detail, &choices) {
         Some(0) => Decision::Once,
         Some(1) if for_run.is_some() => Decision::ForRun,

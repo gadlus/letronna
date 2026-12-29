@@ -387,6 +387,9 @@ pub struct Settings {
     /// the computer's light or dark mode.
     #[serde(default)]
     pub appearance: String,
+    /// Empty or "system" follows the operating system.
+    #[serde(default)]
+    pub language: String,
     /// The terminal's colours: empty for the dark ones it has always used,
     /// or "auto" (light or dark as the terminal's background is), "light",
     /// "dark-colour-blind", "light-colour-blind" or "ansi" (the terminal's
@@ -708,6 +711,7 @@ impl Default for Settings {
             browse_unseen: false,
             preview_opens_by_itself: true,
             appearance: String::new(),
+            language: String::new(),
             terminal_theme: String::new(),
             grain: true,
             motion: true,
@@ -7073,6 +7077,7 @@ pub(crate) mod tests {
 
     #[test]
     fn saved_models_are_extra_choices_only_on_their_gateway() {
+        use super::{Settings, read_settings};
         let mut settings = Settings {
             gateway: "Custom".into(),
             model: "default".into(),

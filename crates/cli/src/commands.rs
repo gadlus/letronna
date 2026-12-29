@@ -2014,9 +2014,9 @@ fn help(workspace: Option<&std::path::Path>, rest: &str, moved: &[(String, Strin
         ));
     };
     for (heading, entries) in help_groups() {
-        render::line(&render::dim(heading));
+        render::line(&render::dim(letronna_core::i18n::tr(heading)));
         for entry in entries {
-            row(entry.name, entry.blurb);
+            row(entry.name, letronna_core::i18n::tr(entry.blurb));
         }
         render::blank();
     }
@@ -2117,7 +2117,7 @@ fn help_for(asked: &str) {
         return;
     };
     render::said(&render::blue("●"), &render::bold(entry.name));
-    render::line(&render::dim(entry.blurb));
+    render::line(&render::dim(letronna_core::i18n::tr(entry.blurb)));
     let words = bar::words_for(entry.name);
     if !words.is_empty() {
         render::blank();

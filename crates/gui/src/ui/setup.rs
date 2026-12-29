@@ -217,7 +217,7 @@ impl Chat {
                         .bg(theme.primary.opacity(0.12))
                         .child(Icon::new(icon).size_4().text_color(link)),
                 )
-                .child(div().text_sm().child(text))
+                .child(div().text_sm().child(tr(text)))
         };
         v_flex()
             .items_center()
@@ -238,14 +238,14 @@ impl Chat {
                             .text_size(px(38.))
                             .line_height(px(46.))
                             .text_center()
-                            .child("Welcome to Letronna"),
+                            .child(tr("Welcome to Letronna")),
                     )
                     .child(
                         div()
                             .text_center()
                             .text_color(muted)
                             .line_height(relative(1.5))
-                            .child("An agent that works on your computer. Connect a model and it is ready."),
+                            .child(tr("An agent that works on your computer. Connect a model and it is ready.")),
                     ),
             )
             .child(
@@ -263,7 +263,7 @@ impl Chat {
                     .large()
                     .w_full()
                     .rounded_full()
-                    .label("Get started")
+                    .label(tr("Get started"))
                     .on_click(next),
             )
     }
@@ -352,13 +352,13 @@ impl Chat {
                                 div()
                                     .font_family(HEADING_FONT)
                                     .font_weight(FontWeight::MEDIUM)
-                                    .child(title),
+                                    .child(tr(title)),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(blurb),
+                                    .child(tr(blurb)),
                             ),
                     )
                     .when(done, |d| {
@@ -433,7 +433,7 @@ impl Chat {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Hosted models, charged to your credit."),
+                            .child(tr("Hosted models, charged to your credit.")),
                     ),
             );
         }
@@ -455,13 +455,13 @@ impl Chat {
                                 .text_sm()
                                 .font_family(HEADING_FONT)
                                 .font_weight(FontWeight::MEDIUM)
-                                .child("Sign in to Letronna"),
+                                .child(tr("Sign in to Letronna")),
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("Opens your browser, then comes back here."),
+                                .child(tr("Opens your browser, then comes back here.")),
                         ),
                 )
                 .child(
@@ -470,7 +470,7 @@ impl Chat {
                         .small()
                         .loading(self.signing_in)
                         .disabled(self.signing_in)
-                        .label("Sign in in the browser")
+                        .label(tr("Sign in in the browser"))
                         .on_click(move |_, _, cx| go.update(cx, |this, cx| this.sign_in(cx))),
                 ),
         )
@@ -513,13 +513,13 @@ impl Chat {
                                 .text_sm()
                                 .font_family(HEADING_FONT)
                                 .font_weight(FontWeight::MEDIUM)
-                                .child("Local model"),
+                                .child(tr("Local model")),
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("Ollama, on this machine. Works offline; no key."),
+                                .child(tr("Ollama, on this machine. Works offline; no key.")),
                         ),
                 )
                 .child(
@@ -654,7 +654,7 @@ impl Chat {
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(if self.loading_models {
-                        "Loading models…"
+                        tr("Loading models…")
                     } else {
                         "No models yet: go back and connect one, or skip and do it later."
                     }),
@@ -797,13 +797,13 @@ fn heading(title: &'static str, blurb: &'static str, cx: &App) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(30.))
                 .line_height(px(38.))
-                .child(title),
+                .child(tr(title)),
         )
         .child(
             div()
                 .text_color(cx.theme().muted_foreground)
                 .line_height(relative(1.5))
-                .child(blurb),
+                .child(tr(blurb)),
         )
 }
 
@@ -819,7 +819,7 @@ fn footer(
     // Skipping is quieter than going on with something set up.
     let on = Button::new((id, 1usize))
         .rounded_full()
-        .label(label)
+        .label(tr(label))
         .on_click(next);
     h_flex()
         .justify_between()
@@ -829,7 +829,7 @@ fn footer(
                 .plain(cx)
                 .rounded_full()
                 .icon(Icon::new(IconName::ArrowLeft))
-                .label("Back")
+                .label(tr("Back"))
                 .on_click(back),
         )
         .child(if ready { on.primary() } else { on.framed(cx) })

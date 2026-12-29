@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use gpui_component::Selectable;
 use gpui_component::radio::{Radio, RadioGroup};
 use letronna_core::jev::KEY_SLOT;
 
@@ -856,6 +857,10 @@ impl Chat {
         // Only as it opens: opened again on another page, the keys are in it.
         if !self.settings_open {
             self.settings_before = window.focused(cx);
+            // Discovery can choose the first default after the input was built.
+            self.model.update(cx, |field, cx| {
+                field.set_value(self.store.settings.model.clone(), window, cx)
+            });
         }
         self.settings_open = true;
         self.gateway_pick.update(cx, |g, _| g.clear());
@@ -1153,7 +1158,7 @@ impl Chat {
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(cx.theme().muted_foreground)
-                        .child(label.to_uppercase())
+                        .child(tr(label).to_uppercase())
                 }));
                 nav.child(
                     h_flex()
@@ -1186,7 +1191,7 @@ impl Chat {
                                 .bg(tile)
                                 .child(Icon::new(*icon).size_3p5().text_color(glyph)),
                         )
-                        .child(*name)
+                        .child(tr(name))
                         .on_click(move |_, _, cx| show_page(name, &page, &chat, cx)),
                 )
             },
@@ -1243,7 +1248,7 @@ impl Chat {
                             Button::new("settings-open-import")
                                 .primary()
                                 .icon(Icon::new(AppIcon::PopIn))
-                                .label("Scan this computer")
+                                .label(tr("Scan this computer"))
                                 .on_click(move |_, window, cx| {
                                     to.update(cx, |this, cx| {
                                         this.close_settings(window, cx);
@@ -1448,13 +1453,13 @@ pub(crate) fn heading(title: &'static str, blurb: &'static str, cx: &App) -> Div
                 .text_lg()
                 .font_family(HEADING_FONT)
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
+                .child(tr(title)),
         )
         .child(
             div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child(blurb),
+                .child(tr(blurb)),
         )
 }
 
@@ -1463,7 +1468,7 @@ pub(crate) fn label(text: &'static str, cx: &App) -> Div {
         .text_xs()
         .font_family(HEADING_FONT)
         .text_color(cx.theme().muted_foreground)
-        .child(text)
+        .child(tr(text))
 }
 
 /// Where the browser runs: this computer, or an address given for one
@@ -1485,7 +1490,7 @@ fn elsewhere_row(chat: &Entity<Chat>, address: &Entity<InputState>, cx: &App) ->
         .child(
             v_flex()
                 .gap_0p5()
-                .child(div().text_sm().child("Browser elsewhere"))
+                .child(div().text_sm().child(tr("Browser elsewhere")))
                 .child(
                     div()
                         .text_xs()
@@ -1506,7 +1511,7 @@ fn elsewhere_row(chat: &Entity<Chat>, address: &Entity<InputState>, cx: &App) ->
                     Button::new("browser-elsewhere-clear")
                         .plain(cx)
                         .small()
-                        .label("This computer")
+                        .label(tr("This computer"))
                         .on_click(move |_, window, cx| {
                             clear.update(cx, |this, cx| this.clear_browser_address(window, cx))
                         }),
@@ -1515,7 +1520,7 @@ fn elsewhere_row(chat: &Entity<Chat>, address: &Entity<InputState>, cx: &App) ->
                     Button::new("browser-elsewhere-save")
                         .primary()
                         .small()
-                        .label("Save")
+                        .label(tr("Save"))
                         .on_click(move |_, _, cx| {
                             save.update(cx, |this, cx| this.save_browser_address(cx))
                         }),
@@ -1541,7 +1546,11 @@ fn keep_row(chat: &Entity<Chat>, days: &Entity<InputState>, kept: u32, cx: &App)
         .child(
             v_flex()
                 .gap_0p5()
-                .child(div().text_sm().child("Delete sessions older than N days"))
+                .child(
+                    div()
+                        .text_sm()
+                        .child(tr("Delete sessions older than N days")),
+                )
                 .child(
                     div()
                         .text_xs()
@@ -1561,7 +1570,7 @@ fn keep_row(chat: &Entity<Chat>, days: &Entity<InputState>, kept: u32, cx: &App)
                     Button::new("keep-days-save")
                         .primary()
                         .small()
-                        .label("Save")
+                        .label(tr("Save"))
                         .on_click(move |_, _, cx| {
                             save.update(cx, |this, cx| this.save_keep_days(cx))
                         }),
@@ -1626,7 +1635,7 @@ fn privacy_page(
             div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child("What to share"),
+                .child(tr("What to share")),
         )
         .child(
             Button::new("presence-level")
@@ -1675,17 +1684,17 @@ fn privacy_page(
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(div().text_sm().child("Default mode"))
+                .child(div().text_sm().child(tr("Default mode")))
                 .child(
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(
+                        .child(tr(
                             "The mode a session starts in; its chip by the message box changes \
                              it for that session. Bypass writes files and runs commands without \
                              asking, but some commands that are hard to undo, such as recursive \
                              deletes and force pushes, still ask.",
-                        ),
+                        )),
                 ),
         )
         .child(
@@ -1696,7 +1705,7 @@ fn privacy_page(
                     h_flex()
                         .gap_1()
                         .items_center()
-                        .child(default_mode.label())
+                        .child(tr(default_mode.label()))
                         .child(Icon::new(IconName::ChevronDown).size_3()),
                 )
                 .dropdown_menu({
@@ -1705,7 +1714,7 @@ fn privacy_page(
                         super::composer::offered().fold(menu, |menu, choice| {
                             let chat = chat.clone();
                             menu.item(
-                                PopupMenuItem::new(choice.label())
+                                PopupMenuItem::new(tr(choice.label()))
                                     .checked(choice == default_mode)
                                     .on_click(move |_, _, cx| {
                                         chat.update(cx, |this, cx| {
@@ -1736,7 +1745,7 @@ fn privacy_page(
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(div().text_sm().child("One browser for every session"))
+                .child(div().text_sm().child(tr("One browser for every session")))
                 .child(
                     div()
                         .text_xs()
@@ -1781,7 +1790,11 @@ fn privacy_page(
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(div().text_sm().child("Show the page as the agent browses"))
+                .child(
+                    div()
+                        .text_sm()
+                        .child(tr("Show the page as the agent browses")),
+                )
                 .child(
                     div()
                         .text_xs()
@@ -1889,7 +1902,7 @@ fn coauthor_rows(here: bool, cloud: Option<bool>, chat: &Entity<Chat>, cx: &App)
         }
         None => v_flex()
             .gap_0p5()
-            .child(div().text_sm().child("In Letronna Cloud"))
+            .child(div().text_sm().child(tr("In Letronna Cloud")))
             .child(
                 div()
                     .text_xs()
@@ -1975,7 +1988,7 @@ fn updates(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
                     Button::new("check-updates")
                         .secondary()
                         .small()
-                        .label("Check for updates")
+                        .label(tr("Check for updates"))
                         .disabled(looking)
                         .on_click(move |_, _, cx| {
                             check.update(cx, |this, cx| this.check_for_updates(true, cx))
@@ -2039,7 +2052,7 @@ fn text_size_row(chat: &Entity<Chat>, step: i8, cx: &App) -> Div {
             .plain(cx)
             .xsmall()
             .icon(Icon::new(icon))
-            .tooltip(tip)
+            .tooltip(tr(tip))
             .on_click(move |_, window, cx| {
                 chat.update(cx, |this, cx| this.step_text(by, window, cx))
             })
@@ -2053,15 +2066,15 @@ fn text_size_row(chat: &Entity<Chat>, step: i8, cx: &App) -> Div {
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(div().text_sm().child("Text size"))
+                .child(div().text_sm().child(tr("Text size")))
                 .child(
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(if cfg!(target_os = "macos") {
-                            "Everything in the window grows with it. ⌘= larger, ⌘- smaller, ⌘0 back to 100%."
+                            tr("Everything in the window grows with it. ⌘= larger, ⌘- smaller, ⌘0 back to 100%.")
                         } else {
-                            "Everything in the window grows with it. Ctrl+= larger, Ctrl+- smaller, Ctrl+0 back to 100%."
+                            tr("Everything in the window grows with it. Ctrl+= larger, Ctrl+- smaller, Ctrl+0 back to 100%.")
                         }),
                 ),
         )
@@ -2079,7 +2092,7 @@ fn text_size_row(chat: &Entity<Chat>, step: i8, cx: &App) -> Div {
                         .plain(cx)
                         .xsmall()
                         .label(format!("{percent}%"))
-                        .tooltip("Back to 100%")
+                        .tooltip(tr("Back to 100%"))
                         .disabled(step == 0)
                         .on_click({
                             let chat = chat.clone();
@@ -2121,6 +2134,33 @@ fn appearance_page(
         ),
     ];
 
+    let current = match settings.language.as_str() {
+        "en" | "zh-CN" => settings.language.as_str(),
+        _ => "system",
+    };
+    let mut languages = h_flex().gap_1().flex_wrap();
+    for (code, name) in [
+        ("system", tr("Follow system")),
+        ("en", "English"),
+        ("zh-CN", "简体中文"),
+    ] {
+        let chat = chat.clone();
+        languages = languages.child(
+            Button::new(SharedString::from(format!("language-{code}")))
+                .framed(cx)
+                .small()
+                .label(name)
+                .selected(current == code)
+                .on_click(move |_, window, cx| {
+                    chat.update(cx, |this, cx| {
+                        this.store.settings.language = code.into();
+                        this.apply_language(window, cx);
+                        this.save();
+                        cx.notify();
+                    })
+                }),
+        );
+    }
     let mut looks = card(v_flex(), cx).p_1().gap_0p5();
     for (value, id, text) in LOOKS {
         let active = settings.appearance == value;
@@ -2145,7 +2185,7 @@ fn appearance_page(
                 .when(active, |this| this.bg(cx.theme().primary.opacity(0.12)))
                 .hover(|s| s.bg(cx.theme().list_hover))
                 .focus(|s| s.border_color(cx.theme().ring))
-                .child(div().flex_1().min_w_0().text_sm().child(text))
+                .child(div().flex_1().min_w_0().text_sm().child(tr(text)))
                 // Paper's focus ring is its primary blue, so the chosen row
                 // is told apart by its tick.
                 .when(active, |row| {
@@ -2153,13 +2193,6 @@ fn appearance_page(
                         Icon::new(IconName::Check)
                             .small()
                             .text_color(cx.theme().primary),
-                    )
-                })
-                .when(active, |this| {
-                    this.child(div().flex_1()).child(
-                        Icon::new(IconName::Check)
-                            .size_4()
-                            .text_color(cx.theme().link),
                     )
                 })
                 .on_click(move |_, window, cx| {
@@ -2204,6 +2237,7 @@ fn appearance_page(
             "How the window looks. Paper suits daylight; following the system switches with the computer.",
             cx,
         ))
+        .child(v_flex().gap_1().child(label("Language", cx)).child(languages))
         .child(v_flex().gap_1().child(label("Theme", cx)).child(looks))
         .child(card(text_size_row(chat, settings.text_step, cx), cx))
         .child(grain)
@@ -2222,6 +2256,15 @@ fn model_page(
     let save = chat.clone();
     let mut extra = Vec::new();
     let mut fields = Vec::new();
+    let fallback_hint = tr(
+        "Asked in order when the model is overloaded, out of credit or gone. \
+         Gateway:model for one on another gateway. One that fails is passed \
+         over for {} minutes.",
+    )
+    .replace(
+        "{}",
+        &(letronna_core::fallback::COOLDOWN.as_secs() / 60).to_string(),
+    );
     for gateway in settings.custom_gateways() {
         let key = SharedString::from(format!("custom-models-{gateway}"));
         let input = window.use_keyed_state(key, cx, |window, cx| {
@@ -2234,12 +2277,25 @@ fn model_page(
                 .placeholder("model-a, model-b")
                 .default_value(saved)
         });
-        fields.push(v_flex().gap_1()
-            .child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child(format!("Additional models · {gateway}")))
-            .child(Input::new(&input))
-            .child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child("Separate model IDs with commas. Picking one changes only the current chat.")));
+        let title = format!("{} · {gateway}", tr("Additional models"));
+        let hint = tr("Separate model IDs with commas. Picking one changes only the current chat.");
+        fields.push(
+            v_flex()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(title),
+                )
+                .child(Input::new(&input))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(hint),
+                ),
+        );
         extra.push((gateway, input));
     }
     v_flex()
@@ -2265,12 +2321,7 @@ fn model_page(
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!(
-                            "Asked in order when the model is overloaded, out of credit or gone. \
-                             Gateway:model for one on another gateway. One that fails is passed \
-                             over for {} minutes.",
-                            letronna_core::fallback::COOLDOWN.as_secs() / 60
-                        )),
+                        .child(fallback_hint),
                 ),
         )
         .child(naming_section(settings, naming_model, chat, cx))
@@ -2279,7 +2330,7 @@ fn model_page(
                 Button::new("save-model")
                     .primary()
                     .small()
-                    .label("Save")
+                    .label(tr("Save"))
                     .on_click(move |_, window, cx| {
                         save.update(cx, |this, cx| this.apply_settings(&extra, window, cx))
                     }),
@@ -2347,12 +2398,17 @@ fn naming_section(
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(title))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(tr(title)),
+                        )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(text),
+                                .child(tr(text)),
                         ),
                 )
                 .when(active, |this| {
@@ -2379,10 +2435,10 @@ fn naming_section(
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(
+                    .child(tr(
                         "Or a model of your own, kept with Save: it names sessions first, \
                          checked by Jev, and the chat's own model when it does not answer.",
-                    ),
+                    )),
             )
             .child(Input::new(own)),
     )
@@ -2717,12 +2773,12 @@ fn switch_row(
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(div().text_sm().child(title))
+                .child(div().text_sm().child(tr(title)))
                 .child(
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(blurb),
+                        .child(tr(blurb)),
                 ),
         )
         .child(
@@ -3092,7 +3148,7 @@ fn account_search_row(row: AccountSearch, chat: &Entity<Chat>, cx: &App) -> Div 
             Button::new("search-account")
                 .small()
                 .primary()
-                .label("Sign in")
+                .label(tr("Sign in"))
                 .on_click(move |_, window, cx| {
                     chat.update(cx, |this, cx| this.open_account(window, cx))
                 }),
@@ -3101,7 +3157,7 @@ fn account_search_row(row: AccountSearch, chat: &Entity<Chat>, cx: &App) -> Div 
             Button::new("search-account")
                 .small()
                 .plain(cx)
-                .label("Use")
+                .label(tr("Use"))
                 .on_click(move |_, _, cx| {
                     chat.update(cx, |this, cx| this.use_search_alone("", false, cx))
                 }),
@@ -3110,7 +3166,7 @@ fn account_search_row(row: AccountSearch, chat: &Entity<Chat>, cx: &App) -> Div 
             Button::new("search-account")
                 .small()
                 .plain(cx)
-                .label("Add credit")
+                .label(tr("Add credit"))
                 .on_click(|_, _, cx| cx.open_url(&letronna_core::auth::credit_checkout())),
         ),
         (true, false, false) => None,
@@ -3207,7 +3263,7 @@ fn search_page(
                 .small()
                 .when(!row.set_up, |b| b.primary())
                 .when(row.set_up, |b| b.plain(cx))
-                .label(if editing { "Close" } else { action })
+                .label(tr(if editing { "Close" } else { action }))
                 .on_click(move |_, window, cx| {
                     chat.update(cx, |this, cx| this.select_search(name, window, cx))
                 })
@@ -3294,7 +3350,7 @@ fn search_page(
                             Button::new("search-reset")
                                 .plain(cx)
                                 .small()
-                                .label("Reset")
+                                .label(tr("Reset"))
                                 .on_click(move |_, window, cx| {
                                     reset.update(cx, |this, cx| {
                                         this.reset_search_address(window, cx)
@@ -3326,7 +3382,7 @@ fn search_page(
                                     Button::new("search-remove")
                                         .plain(cx)
                                         .small()
-                                        .label("Remove")
+                                        .label(tr("Remove"))
                                         .on_click(move |_, _, cx| {
                                             remove
                                                 .update(cx, |this, cx| this.remove_search(name, cx))
@@ -3337,7 +3393,7 @@ fn search_page(
                                 Button::new("search-save")
                                     .primary()
                                     .small()
-                                    .label("Save and use")
+                                    .label(tr("Save and use"))
                                     .on_click(move |_, _, cx| {
                                         save.update(cx, |this, cx| this.save_search(cx))
                                     }),
@@ -3619,7 +3675,7 @@ fn tool_search_section(
                             Button::new("jev-remove")
                                 .plain(cx)
                                 .small()
-                                .label("Remove")
+                                .label(tr("Remove"))
                                 .on_click(move |_, _, cx| {
                                     remove.update(cx, |this, cx| this.remove_jev(cx))
                                 }),
@@ -3628,7 +3684,7 @@ fn tool_search_section(
                             Button::new("jev-save")
                                 .primary()
                                 .small()
-                                .label("Save")
+                                .label(tr("Save"))
                                 .on_click(move |_, _, cx| {
                                     save.update(cx, |this, cx| this.save_jev(cx))
                                 }),
@@ -3679,7 +3735,7 @@ fn shortcuts_page(hotkey: &Entity<InputState>, chat: &Entity<Chat>, cx: &App) ->
                 Button::new("save-hotkey")
                     .primary()
                     .small()
-                    .label("Save shortcut")
+                    .label(tr("Save shortcut"))
                     .on_click(move |_, _, cx| save.update(cx, |this, cx| this.apply_hotkey(cx))),
             ),
         )
@@ -3719,7 +3775,7 @@ pub(crate) fn gateway_list(
                 .small()
                 .when(!row.set_up, |b| b.primary())
                 .when(row.set_up, |b| b.plain(cx))
-                .label(if editing { "Close" } else { action })
+                .label(tr(if editing { "Close" } else { action }))
                 .on_click(move |_, window, cx| match (action, name) {
                     ("Sign in", LETRONNA) => {
                         chat.update(cx, |this, cx| this.sign_in(cx));
@@ -3899,7 +3955,7 @@ fn key_form(
                                 Button::new("gw-remove")
                                     .plain(cx)
                                     .small()
-                                    .label("Remove")
+                                    .label(tr("Remove"))
                                     .on_click(move |_, window, cx| {
                                         remove.update(cx, |this, cx| {
                                             this.remove_gateway(name, window, cx)
@@ -3911,7 +3967,7 @@ fn key_form(
                             Button::new("gw-save")
                                 .primary()
                                 .small()
-                                .label("Save")
+                                .label(tr("Save"))
                                 .on_click(move |_, window, cx| {
                                     save.update(cx, |this, cx| this.save_gateway(window, cx))
                                 }),
@@ -4004,7 +4060,7 @@ fn add_account_row(
                     Button::new("gw-add-account")
                         .primary()
                         .small()
-                        .label("Continue")
+                        .label(tr("Continue"))
                         .on_click(move |_, window, cx| {
                             add.update(cx, |this, cx| this.add_account(provider, window, cx))
                         }),
@@ -4135,7 +4191,7 @@ fn browser_sign_in(
                         Button::new("gw-remove-account")
                             .plain(cx)
                             .small()
-                            .label("Remove account")
+                            .label(tr("Remove account"))
                             .on_click(move |_, window, cx| {
                                 remove.update(cx, |this, cx| this.remove_gateway(name, window, cx))
                             }),
@@ -4145,7 +4201,7 @@ fn browser_sign_in(
                     Button::new("gw-browser")
                         .primary()
                         .small()
-                        .label("Sign in with browser")
+                        .label(tr("Sign in with browser"))
                         .on_click(move |_, window, cx| {
                             go.update(cx, |this, cx| this.provider_sign_in(name, window, cx))
                         }),
@@ -4161,7 +4217,7 @@ fn browser_sign_in(
                     .small()
                     .color(cx.theme().primary),
             )
-            .child(div().text_sm().child("Waiting for the browser.")),
+            .child(div().text_sm().child(tr("Waiting for the browser."))),
     )
     .child(
         v_flex()
@@ -4180,7 +4236,7 @@ fn browser_sign_in(
                 Button::new("gw-cancel")
                     .plain(cx)
                     .small()
-                    .label("Cancel")
+                    .label(tr("Cancel"))
                     .on_click(move |_, _, cx| {
                         cancel.update(cx, |this, _| {
                             if let Some(flow) = &this.provider_sign_in {
@@ -4193,7 +4249,7 @@ fn browser_sign_in(
                 Button::new("gw-paste")
                     .primary()
                     .small()
-                    .label("Use address")
+                    .label(tr("Use address"))
                     .on_click(move |_, _, cx| paste.update(cx, |this, cx| this.provider_paste(cx))),
             ),
     )
@@ -4284,7 +4340,7 @@ fn tier_order(
                         .xsmall()
                         .icon(Icon::new(IconName::ChevronUp))
                         .disabled(i == 0)
-                        .tooltip("Earlier")
+                        .tooltip(tr("Earlier"))
                         .on_click(move |_, _, cx| {
                             up.update(cx, |this, cx| this.move_tier(i, true, cx))
                         }),
@@ -4351,15 +4407,19 @@ fn local_endpoint(settings: &letronna_core::store::Settings, chat: &Entity<Chat>
                     .font_family("monospace")
                     .child(shown),
             )
-            .child(Button::new(id).framed(cx).xsmall().label("Copy").on_click(
-                move |_, window, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                    window.push_notification(
-                        gpui_component::notification::Notification::success("Copied."),
-                        cx,
-                    );
-                },
-            ))
+            .child(
+                Button::new(id)
+                    .framed(cx)
+                    .xsmall()
+                    .label(tr("Copy"))
+                    .on_click(move |_, window, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                        window.push_notification(
+                            gpui_component::notification::Notification::success("Copied."),
+                            cx,
+                        );
+                    }),
+            )
     };
     let token = local::token();
     let hidden = format!("{}…", &token[..token.len().min(8)]);
@@ -4422,7 +4482,7 @@ fn gateway_page(
                     .plain(cx)
                     .xsmall()
                     .text_color(cx.theme().link)
-                    .label("Check now")
+                    .label(tr("Check now"))
                     .on_click(move |_, _, cx| {
                         refresh.update(cx, |this, cx| this.refresh_usage(true, cx))
                     }),
@@ -4442,14 +4502,14 @@ fn gateway_page(
                     h_flex()
                         .justify_between()
                         .items_center()
-                        .child(section_title(&format!("Connected · {count}"), cx))
+                        .child(section_title(&format!("{} · {count}", tr("Connected")), cx))
                         .children(usage_line),
                 )
                 .child(match count {
                     0 => div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child("Nothing connected yet. Pick an account below."),
+                        .child(tr("Nothing connected yet. Pick an account below.")),
                     _ => account_list(connected, pick, endpoint, key, page, chat, cx),
                 }),
         )
@@ -4463,7 +4523,7 @@ fn section_title(text: &str, cx: &App) -> Div {
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
-        .child(text.to_uppercase())
+        .child(tr(text).to_uppercase())
 }
 
 /// The accounts set up, one compact row each: its name, where it stands
@@ -4642,7 +4702,7 @@ fn account_actions(
             .plain(cx)
             .small()
             .icon(Icon::new(IconName::ArrowUp))
-            .label("Use first")
+            .label(tr("Use first"))
             .on_click(move |_, window, cx| {
                 chat.update(cx, |this, cx| this.move_account(name, window, cx))
             })
@@ -4672,7 +4732,7 @@ fn account_actions(
                         Button::new("account-out")
                             .plain(cx)
                             .small()
-                            .label("Sign out")
+                            .label(tr("Sign out"))
                             .on_click(move |_, _, cx| out.update(cx, |this, cx| this.sign_out(cx))),
                     ),
             )
@@ -4706,7 +4766,7 @@ fn account_actions(
                             Button::new("account-remove")
                                 .plain(cx)
                                 .small()
-                                .label("Remove account")
+                                .label(tr("Remove account"))
                                 .on_click(move |_, window, cx| {
                                     remove.update(cx, |this, cx| {
                                         this.remove_gateway(name, window, cx)
@@ -4718,7 +4778,7 @@ fn account_actions(
                         Button::new("account-sign-out")
                             .plain(cx)
                             .small()
-                            .label("Sign out")
+                            .label(tr("Sign out"))
                             .on_click(move |_, window, cx| {
                                 out.update(cx, |this, cx| this.provider_sign_out(name, window, cx))
                             }),
@@ -4822,7 +4882,7 @@ fn add_tiles(
     tiles = tiles.child(
         tile(
             usize::MAX,
-            "Your own server".into(),
+            tr("Your own server").into(),
             "LM Studio, vLLM, a proxy",
             own_open,
         )
@@ -4900,8 +4960,8 @@ fn own_gateway_form(
     let field =
         |title: &'static str, input: Input| v_flex().gap_1().child(label(title, cx)).child(input);
     tile_panel(
-        "Your own server",
-        "Any server that answers as OpenAI's API does. Add as many as you like.",
+        tr("Your own server"),
+        tr("Any server that answers as OpenAI's API does. Add as many as you like."),
         cx,
     )
     .child(
@@ -4918,7 +4978,7 @@ fn own_gateway_form(
                     Button::new("gw-add")
                         .primary()
                         .small()
-                        .label("Add gateway")
+                        .label(tr("Add gateway"))
                         .on_click(move |_, window, cx| {
                             add.update(cx, |this, cx| this.add_gateway(window, cx))
                         }),

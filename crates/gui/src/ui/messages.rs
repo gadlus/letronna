@@ -313,7 +313,7 @@ impl Chat {
                             Button::new("edit-cancel")
                                 .plain(cx)
                                 .small()
-                                .label("Cancel")
+                                .label(tr("Cancel"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)),
                                 ),
@@ -790,7 +790,7 @@ impl Chat {
                             .plain(cx)
                             .xsmall()
                             .icon(Icon::new(IconName::Close))
-                            .tooltip_with_action("Close", &Dismiss, None)
+                            .tooltip_with_action(tr("Close"), &Dismiss, None)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(aside) = this.aside.take() {
                                     aside.cancel.set();
@@ -950,7 +950,7 @@ impl Chat {
                             Button::new(self.row_id("failure-cancel", index))
                                 .plain(cx)
                                 .small()
-                                .label("Cancel")
+                                .label(tr("Cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.waiting_retry = None;
                                     cx.notify();
@@ -2060,7 +2060,7 @@ impl Chat {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(40.))
                     .line_height(px(48.))
-                    .child(time_of_day(chrono::Timelike::hour(&chrono::Local::now())))
+                    .child(tr(time_of_day(chrono::Timelike::hour(&chrono::Local::now()))))
                     .with_animation(
                         "empty-hello",
                         crate::ui::motion::enter(HELLO_IN),
@@ -2074,7 +2074,7 @@ impl Chat {
                         .small()
                         .mt_4()
                         .icon(Icon::new(AppIcon::Folder))
-                        .label("Choose a project folder")
+                        .label(tr("Choose a project folder"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.attach_workspace(window, cx)),
                         ),
@@ -2160,9 +2160,9 @@ impl Chat {
                             .text_color(muted)
                             .hover(move |s| s.bg(hover).text_color(link))
                             .child(Icon::new(icon).size_3p5().text_color(link))
-                            .child(label)
+                            .child(tr(label))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.set_composer(prompt, window, cx);
+                                this.set_composer(tr(prompt), window, cx);
                                 this.focus_composer(window, cx);
                                 cx.notify();
                             }))
@@ -2210,7 +2210,7 @@ impl Chat {
                 .text_color(theme.muted_foreground.opacity(0.7))
                 .hover(|s| s.text_color(theme.muted_foreground))
                 .focus(|s| s.border_color(theme.ring))
-                .child("Continue")
+                .child(tr("Continue"))
                 .child(
                     div()
                         .min_w_0()
@@ -2240,13 +2240,13 @@ impl Chat {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(30.))
                     .line_height(px(38.))
-                    .child(page.title()),
+                    .child(tr(page.title())),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(page.blurb()),
+                    .child(tr(page.blurb())),
             )
     }
 

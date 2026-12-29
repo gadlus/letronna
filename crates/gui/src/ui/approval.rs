@@ -402,13 +402,13 @@ impl Chat {
                             row.child(name)
                                 .child(div().font_family(MONO_FONT).child(summary))
                         })
-                        .when(checking, |row| row.child("checking…"))
+                        .when(checking, |row| row.child(tr("checking…")))
                         .when(movable && call.name == "run_command", |row| {
                             row.child(
                                 Button::new(SharedString::from(format!("background-{}", call.id)))
                                     .framed(cx)
                                     .xsmall()
-                                    .label("Run in background")
+                                    .label(tr("Run in background"))
                                     .tooltip_with_action(
                                         "Let it run on as a job, and the reply go on",
                                         &ToBackground,
@@ -527,7 +527,7 @@ impl Chat {
                                 Button::new("answer")
                                     .primary()
                                     .small()
-                                    .label("Reply")
+                                    .label(tr("Reply"))
                                     .on_click(cx.listener(
                                         |this, event: &ClickEvent, window, cx| {
                                             this.keys_back(event.is_keyboard(), window, cx);
@@ -564,7 +564,7 @@ impl Chat {
                                 .text_sm()
                                 .font_family(BODY_FONT)
                                 .font_weight(FontWeight::MEDIUM)
-                                .child("Letronna has a plan"),
+                                .child(tr("Letronna has a plan")),
                         )
                         .children(place_note(shown.place, cx)),
                 )
@@ -597,7 +597,7 @@ impl Chat {
                             Button::new("approve-plan")
                                 .primary()
                                 .small()
-                                .label("Approve and carry on")
+                                .label(tr("Approve and carry on"))
                                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                                     this.keys_back(event.is_keyboard(), window, cx);
                                     this.resolve_call(Verdict::Allow { remember: false }, cx)
@@ -607,7 +607,7 @@ impl Chat {
                             Button::new("keep-planning")
                                 .framed(cx)
                                 .small()
-                                .label("Keep planning")
+                                .label(tr("Keep planning"))
                                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                                     this.keys_back(event.is_keyboard(), window, cx);
                                     this.resolve_call(Verdict::Deny(String::new()), cx)
@@ -618,18 +618,7 @@ impl Chat {
             );
         }
 
-        let title = match call.name.as_str() {
-            "write_file" => format!("Letronna wants to write {summary}"),
-            "edit_file" => format!("Letronna wants to edit {summary}"),
-            "run_command" => "Letronna wants to run a command".to_owned(),
-            "browse" | "use_page" => format!("Letronna wants to {summary}"),
-            "search_web" => "Letronna wants to search the web".to_owned(),
-            "memory" => "Letronna wants to change what it remembers".to_owned(),
-            "send_job" => "Letronna wants to type into a running job".to_owned(),
-            "wallet_send" => "Letronna wants to send money from your wallet".to_owned(),
-            "paid_fetch" => "Letronna wants to pay for a page from your wallet".to_owned(),
-            other => format!("Letronna wants to use {other}"),
-        };
+        let title = letronna_core::i18n::approval("Letronna", &call.name, &summary);
         let folder = self.card_folder();
         // With no project folder, a command or a write can still work in
         // Letronna's own, which the card says before it is allowed.
@@ -648,7 +637,7 @@ impl Chat {
                 |row, (at, &place)| {
                     let button = Button::new(("keep", at))
                         .small()
-                        .label(crate::ui::remember::keep_words(place));
+                        .label(tr(crate::ui::remember::keep_words(place)));
                     let button = if at == 0 {
                         button.primary().children(hint("enter"))
                     } else {
@@ -674,7 +663,7 @@ impl Chat {
                     Button::new("deny")
                         .plain(cx)
                         .small()
-                        .label("Don't save")
+                        .label(tr("Don't save"))
                         .children(hint("escape"))
                         .on_click(cx.listener(|this, _, window, cx| this.deny_call(window, cx))),
                 );
@@ -689,7 +678,7 @@ impl Chat {
                     Button::new("allow")
                         .primary()
                         .small()
-                        .label(own_folder_words(&call.name))
+                        .label(tr(own_folder_words(&call.name)))
                         .children(hint("enter"))
                         .on_click(cx.listener(|this, _, window, cx| this.allow_call(window, cx))),
                 )
@@ -697,7 +686,7 @@ impl Chat {
                     Button::new("allow-session")
                         .framed(cx)
                         .small()
-                        .label("Allow for this session")
+                        .label(tr("Allow for this session"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.take_reason(window, cx);
                             this.keys_back(false, window, cx);
@@ -709,7 +698,7 @@ impl Chat {
                         .framed(cx)
                         .small()
                         .icon(Icon::new(AppIcon::Folder))
-                        .label("Choose a project folder")
+                        .label(tr("Choose a project folder"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.attach_workspace(window, cx)),
                         ),
@@ -718,7 +707,7 @@ impl Chat {
                     Button::new("deny")
                         .plain(cx)
                         .small()
-                        .label("Deny")
+                        .label(tr("Deny"))
                         .children(hint("escape"))
                         .on_click(cx.listener(|this, _, window, cx| this.deny_call(window, cx))),
                 )
@@ -731,7 +720,7 @@ impl Chat {
                         .primary()
                         .small()
                         .icon(Icon::new(AppIcon::Folder))
-                        .label("Choose a project folder")
+                        .label(tr("Choose a project folder"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.attach_workspace(window, cx)),
                         ),
@@ -740,7 +729,7 @@ impl Chat {
                     Button::new("deny")
                         .plain(cx)
                         .small()
-                        .label("Deny")
+                        .label(tr("Deny"))
                         .children(hint("escape"))
                         .on_click(cx.listener(|this, _, window, cx| this.deny_call(window, cx))),
                 )
@@ -750,7 +739,7 @@ impl Chat {
                         .min_w_0()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child("No project folder is attached yet."),
+                        .child(tr("No project folder is attached yet.")),
                 )
         } else {
             // Wraps, so a narrow window keeps the reason's whole hint in
@@ -763,7 +752,7 @@ impl Chat {
                     Button::new("allow")
                         .primary()
                         .small()
-                        .label("Allow")
+                        .label(tr("Allow"))
                         .children(hint("enter"))
                         .on_click(cx.listener(|this, _, window, cx| this.allow_call(window, cx))),
                 )
@@ -773,7 +762,7 @@ impl Chat {
                     Button::new("allow-session")
                         .framed(cx)
                         .small()
-                        .label("Allow for this session")
+                        .label(tr("Allow for this session"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.take_reason(window, cx);
                             this.keys_back(false, window, cx);
@@ -784,7 +773,7 @@ impl Chat {
                     Button::new("allow-here")
                         .framed(cx)
                         .small()
-                        .label(format!("Always allow `{}` here", rule.pattern))
+                        .label(tr("Always allow `{}` here").replace("{}", &rule.pattern))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.keys_back(false, window, cx);
                             this.resolve_call(Verdict::AllowHere, cx)
@@ -795,8 +784,8 @@ impl Chat {
                     Button::new("deny-here")
                         .plain(cx)
                         .small()
-                        .label(format!("Never allow `{}` here", rule.pattern))
-                        .tooltip("Deny this, and refuse calls like it in this project from now on. Settings › Permissions undoes it.")
+                        .label(tr("Never allow `{}` here").replace("{}", &rule.pattern))
+                        .tooltip(tr("Deny this, and refuse calls like it in this project from now on. Settings › Permissions undoes it."))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let reason = this.take_reason(window, cx);
                             this.keys_back(false, window, cx);
@@ -820,7 +809,7 @@ impl Chat {
                             Button::new("deny")
                                 .plain(cx)
                                 .small()
-                                .label("Deny")
+                                .label(tr("Deny"))
                                 .children(hint("escape"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.deny_call(window, cx)),
@@ -949,7 +938,7 @@ impl Chat {
             .find(|request| request.root == root)?;
         let call = &request.call;
         let summary = tools::summary(&call.name, &call.arguments);
-        let title = wants(&self.asker(request), &call.name, &summary);
+        let title = letronna_core::i18n::approval(&self.asker(request), &call.name, &summary);
         let answer = |decision: Decision| {
             let (label, id) = (request.label.clone(), call.id.clone());
             cx.listener(move |this, _, _, cx| {
@@ -962,7 +951,7 @@ impl Chat {
             .map(|(at, &place)| {
                 let button = Button::new(("helper-keep", at))
                     .small()
-                    .label(crate::ui::remember::keep_words(place));
+                    .label(tr(crate::ui::remember::keep_words(place)));
                 let button = if at == 0 {
                     button.primary()
                 } else {
@@ -1000,7 +989,7 @@ impl Chat {
                         Button::new("helper-deny")
                             .plain(cx)
                             .small()
-                            .label("Don't save")
+                            .label(tr("Don't save"))
                             .on_click(deny),
                     ),
                 )
@@ -1015,7 +1004,7 @@ impl Chat {
                         Button::new("helper-allow")
                             .primary()
                             .small()
-                            .label("Allow")
+                            .label(tr("Allow"))
                             .on_click(once),
                     )
                     .when_some(request.for_run(), |row, pattern| {
@@ -1023,7 +1012,7 @@ impl Chat {
                         // under, for the helper and the helpers it starts,
                         // so they ask no more about it; a call no rule
                         // covers safely is offered no such answer.
-                        let label = format!("Allow `{pattern}` for this run");
+                        let label = tr("Allow `{}` for this run").replace("{}", pattern);
                         row.child(
                             Button::new("helper-allow-run")
                                 .framed(cx)
@@ -1036,7 +1025,7 @@ impl Chat {
                         Button::new("helper-deny")
                             .plain(cx)
                             .small()
-                            .label("Deny")
+                            .label(tr("Deny"))
                             .on_click(deny),
                     ),
             )
@@ -1237,22 +1226,6 @@ fn frame(cx: &App) -> Div {
         .border_1()
         .border_color(cx.theme().primary.opacity(0.5))
         .bg(cx.theme().secondary.opacity(0.3))
-}
-
-/// What a card says `who` wants to do with a call of `name`.
-fn wants(who: &str, name: &str, summary: &str) -> String {
-    match name {
-        "write_file" => format!("{who} wants to write {summary}"),
-        "edit_file" => format!("{who} wants to edit {summary}"),
-        "run_command" => format!("{who} wants to run a command"),
-        "browse" | "use_page" => format!("{who} wants to {summary}"),
-        "search_web" => format!("{who} wants to search the web"),
-        "memory" => format!("{who} wants to change what it remembers"),
-        "send_job" => format!("{who} wants to type into a running job"),
-        "wallet_send" => format!("{who} wants to send money from your wallet"),
-        "paid_fetch" => format!("{who} wants to pay for a page from your wallet"),
-        other => format!("{who} wants to use {other}"),
-    }
 }
 
 /// `card` with what a call wants and the tool's preview of it, ready for its

@@ -4411,6 +4411,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sys-locale",
  "sysinfo",
  "tar",
  "tiny-keccak",

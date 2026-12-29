@@ -106,18 +106,30 @@ fn main() {
     // What a deadline counts from, as whoever started this counts it.
     let started = std::time::Instant::now();
     rescue_terminal();
+    // Even --help and --version pass here. Avoid loading providers or
+    // moving a damaged settings file aside just to choose a language.
+    let language = std::fs::read(store::settings_path())
+        .ok()
+        .and_then(|data| serde_json::from_slice::<serde_json::Value>(&data).ok())
+        .and_then(|settings| settings["language"].as_str().map(str::to_owned));
+    letronna_core::i18n::select(language.as_deref().unwrap_or_default());
     let args = match parse(std::env::args().skip(1)) {
         Ok(args) => args,
         // 2, apart from a run that went wrong, so a script can tell it
         // called Letronna wrongly; on stderr, where a script looks for it
         // and a reader of JSON lines does not trip on it.
         Err(error) => {
-            eprintln!("{}", render::red(&error));
+            eprintln!("{}", render::red(letronna_core::i18n::tr(&error)));
             std::process::exit(2);
         }
     };
     if args.help {
-        print!("{HELP}");
+        let help = if letronna_core::i18n::chinese() {
+            args::HELP_ZH_CN
+        } else {
+            HELP
+        };
+        print!("{help}");
         return;
     }
     if args.version {

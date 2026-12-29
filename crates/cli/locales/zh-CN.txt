@@ -1,0 +1,84 @@
+Letronna — 终端里的轻量智能助手
+
+  letronna                 开始对话
+  letronna -p "问题"       提问一次，输出回答后退出
+  letronna --continue      继续当前文件夹中最近的会话
+  letronna --resume        从最近的会话中选择
+  letronna --resume <id>   打开指定会话，可用 /where 查看 ID
+  letronna --bg "任务"     在后台运行，关闭终端后继续
+  letronna sessions        列出后台会话
+  letronna attach <id>     查看后台会话并回答提问
+  letronna logs <id>       查看会话记录
+  letronna stop <id>       停止后台会话
+  letronna gui             打开桌面窗口
+  letronna serve           无窗口运行聊天服务和定时任务
+  letronna setup           设置名称、登录、服务商、模型和安装选项
+  letronna update          安装最新版本
+  letronna doctor          检查配置、磁盘和网关
+  letronna cloud           在 Letronna 服务器上运行任务（Pro）
+  letronna wallet          管理助手付款所用的钱包和限额
+  letronna local           下载本地模型，或通过 Hugging Face 链接添加
+  letronna mcp             添加、列出、获取或移除 MCP 服务器
+  letronna mcp serve       通过 MCP 提供浏览器、媒体和搜索工具
+  letronna acp             通过 Agent Client Protocol 为编辑器提供服务
+  letronna --uninstall     卸载
+
+选项
+  -p, --print <prompt>     提问一次，输出回答后退出
+  -c, --continue           继续当前文件夹中最近的会话
+  -r, --resume [id]        选择会话，或按 ID 打开会话
+      --fork-session       配合 -c 或 -r <id>，在副本中继续，保留原会话
+      --name <name>        为新建或继续的会话命名
+      --bg                 在后台运行，输出会话 ID，关闭终端后继续
+      --worktree           从 HEAD 新建分支，在独立的 Git 工作树中运行
+      --mode <mode>        审批模式，可选 default、accept-edits、plan、
+                           auto、dont-ask 或 bypass
+      --yes                等同于 --mode bypass，除高风险工具外无需批准
+      --plan               等同于 --mode plan，只读取和搜索，禁止修改文件
+      --model <id>         指定当前会话的模型，保留默认设置
+      --gateway <name>     指定模型所在的网关
+      --effort <level>     当前会话的推理强度，也可选 auto
+      --memory <when>      保存记忆的时机，when-asked（按要求）、
+                           ask（每次确认）或 auto（自动）
+      --memory-scope <where>
+                           记忆的保存和加载范围，auto（全部）、project 或 chat
+      --private            新建私密会话，只加载本会话记忆，按要求保存
+      --system-prompt <text>
+                           替换内置系统指令，仍加载项目指令、技能和记忆
+      --system-prompt-file <file>
+                           从文件读取替换用的系统指令
+      --append-system-prompt <text>
+                           在所有指令之后追加指令
+      --append-system-prompt-file <file>
+                           从文件读取追加的指令
+      --add-dir <folder>   允许本次会话像读写项目一样读写此目录，可重复指定
+      --offline            配合 doctor 使用，跳过网络检查
+      --dump-config        以 JSON 输出相同参数下新建 -p 会话的设置和限制
+  -h, --help               显示此帮助
+  -V, --version            显示版本
+
+与 -p 一起使用
+      --output <form>      输出格式，text（回答）、json 或 stream-json
+      --max-rounds <n>     每条消息最多使用的工具轮数（默认 100）
+      --model <name>       使用指定模型
+      --tools <a,b>        仅允许使用指定名称的工具
+      --budget <tokens>    所有消息累计达到此词元数量后停止
+      --input-format <form>
+                           text（问题）或 stream-json（从标准输入逐行读取
+                           JSON 消息、中断和审批答复）
+      --permission-prompt-tool stdio
+                           配合 stream-json 输入，从标准输入获取每次审批答复
+  LETRONNA_DEADLINE=<s>    环境变量，限制单个问题的用时（秒），使用
+                           stream-json 输入时限制整个运行时间。在用时达到
+                           80% 时提示写出结果，时间耗尽时停止
+      --json-schema <file>
+                           按指定 JSON Schema 验证回答，单独输出或作为
+                           --output json 的 "value"。可直接传入 Schema。
+                           仅限新会话，不能与 -c、-r 或 stream-json 输入共用
+
+使用 -p 或在终端设置 LETRONNA_DISPOSABLE=1 时可用的临时环境变量
+  AGENT_BASE_URL           使用指定的 OpenAI 兼容服务器，除非指定了 --gateway
+  AGENT_API_KEY            发给服务器的密钥
+  AGENT_MODEL              使用的模型，除非指定了 --model
+  LETRONNA_PROMPT_RULES    无人值守运行时省略的系统指令规则，如 -compute,-done，
+                           用于衡量各规则的效果。ID 无效时停止并列出可用规则

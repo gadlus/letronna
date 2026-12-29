@@ -196,7 +196,7 @@ pub(crate) fn account_page(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
                         .small()
                         .loading(busy)
                         .disabled(busy)
-                        .label("Sign in in the browser")
+                        .label(tr("Sign in in the browser"))
                         .on_click(move |_, _, cx| chat.update(cx, |this, cx| this.sign_in(cx))),
                 ),
             )
@@ -251,7 +251,7 @@ pub(crate) fn account_page(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
                     Button::new("dashboard")
                         .secondary()
                         .small()
-                        .label("Open dashboard")
+                        .label(tr("Open dashboard"))
                         .on_click(|_, _, cx| cx.open_url(&auth::dashboard())),
                 )
                 .child(
@@ -260,7 +260,7 @@ pub(crate) fn account_page(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
                         .small()
                         .loading(busy)
                         .disabled(busy)
-                        .label("Refresh")
+                        .label(tr("Refresh"))
                         .on_click(move |_, _, cx| {
                             refresh.update(cx, |this, cx| this.refresh_account(cx))
                         }),
@@ -270,7 +270,7 @@ pub(crate) fn account_page(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
                         .secondary()
                         .small()
                         .disabled(busy)
-                        .label("Sign out")
+                        .label(tr("Sign out"))
                         .on_click(move |_, _, cx| out.update(cx, |this, cx| this.sign_out(cx))),
                 ),
         )
@@ -344,7 +344,7 @@ pub(crate) fn waiting_card(chat: &Entity<Chat>, url: String, cx: &App) -> Div {
                 .child(
                     div()
                         .text_sm()
-                        .child("Waiting for you to allow Letronna in the browser."),
+                        .child(tr("Waiting for you to allow Letronna in the browser.")),
                 ),
         )
         .child(
@@ -363,14 +363,14 @@ pub(crate) fn waiting_card(chat: &Entity<Chat>, url: String, cx: &App) -> Div {
                     Button::new("sign-in-again")
                         .primary()
                         .small()
-                        .label("Open the page again")
+                        .label(tr("Open the page again"))
                         .on_click(move |_, _, cx| again.update(cx, |this, cx| this.sign_in(cx))),
                 )
                 .child(
                     Button::new("sign-in-copy")
                         .framed(cx)
                         .small()
-                        .label("Copy link")
+                        .label(tr("Copy link"))
                         .on_click(move |_, window, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                             window.push_notification(
@@ -385,7 +385,7 @@ pub(crate) fn waiting_card(chat: &Entity<Chat>, url: String, cx: &App) -> Div {
                     Button::new("sign-in-cancel")
                         .plain(cx)
                         .small()
-                        .label("Cancel")
+                        .label(tr("Cancel"))
                         .on_click(move |_, _, cx| {
                             cancel.update(cx, |this, cx| {
                                 this.cancel_sign_in();

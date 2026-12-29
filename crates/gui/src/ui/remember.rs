@@ -69,9 +69,9 @@ impl Chat {
                     .items_center()
                     .child(Icon::new(AppIcon::Brain).size_3())
                     .child(if words {
-                        format!("Memory: {}", shown(saving, scope))
+                        format!("{}: {}", tr("Memory"), shown(saving, scope))
                     } else {
-                        "Memory".to_owned()
+                        tr("Memory").to_owned()
                     }),
             )
             // The popover opens on a mouse press only, so a key opens it here.
@@ -136,18 +136,18 @@ impl Chat {
                         .on_click(pick(Choice::Private)),
                 )
                 .separator()
-                .label("Save");
+                .label(tr("Save"));
             for saving in Saving::OFFERED {
                 menu = menu.item(
-                    PopupMenuItem::new(saving.label())
+                    PopupMenuItem::new(tr(saving.label()))
                         .checked(now.0 == saving)
                         .on_click(pick(Choice::Save(saving))),
                 );
             }
-            menu = menu.separator().label("Keep in");
+            menu = menu.separator().label(tr("Keep in"));
             for scope in Scope::OFFERED {
                 menu = menu.item(
-                    PopupMenuItem::new(scope.label())
+                    PopupMenuItem::new(tr(scope.label()))
                         .checked(now.1 == scope)
                         .on_click(pick(Choice::Keep(scope))),
                 );
@@ -236,7 +236,7 @@ pub(crate) fn defaults(chat: &Entity<Chat>, settings: &Settings, cx: &App) -> Di
         .children(Saving::OFFERED.map(|s| {
             Radio::new(s.name())
                 .small()
-                .label(s.label())
+                .label(tr(s.label()))
                 .child(about(match s {
                     Saving::WhenAsked => {
                         "When you ask it to remember or forget something. It may offer in one line."
@@ -259,7 +259,7 @@ pub(crate) fn defaults(chat: &Entity<Chat>, settings: &Settings, cx: &App) -> Di
         .children(Scope::OFFERED.map(|s| {
             Radio::new(s.name())
                 .small()
-                .label(s.label())
+                .label(tr(s.label()))
                 .child(about(match s {
                     Scope::Auto => {
                         "What it knows about you, its own notes and the project's, which every chat loads."
@@ -326,12 +326,12 @@ fn review_row(chat: &Entity<Chat>, settings: &Settings, cx: &App) -> Div {
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(div().text_sm().text_color(muted).child("Review memory"))
+                .child(div().text_sm().text_color(muted).child(tr("Review memory")))
                 .child(
                     div()
                         .text_xs()
                         .text_color(muted)
-                        .child("Runs only while memory is saved Automatically."),
+                        .child(tr("Runs only while memory is saved Automatically.")),
                 ),
         )
         .child(
@@ -354,8 +354,8 @@ pub(crate) fn keep_words(place: Scope) -> &'static str {
 /// Private chat preset by its name, anything else by both choices.
 fn shown(saving: Saving, scope: Scope) -> String {
     match (saving, scope) {
-        (Saving::WhenAsked, Scope::Chat) => "Private chat".to_owned(),
-        _ => format!("{} · {}", saving.label(), scope.label()),
+        (Saving::WhenAsked, Scope::Chat) => tr("Private chat").to_owned(),
+        _ => format!("{} · {}", tr(saving.label()), tr(scope.label())),
     }
 }
 

@@ -12,6 +12,7 @@ serde_json.workspace = true
 async-channel.workspace = true
 reqwest.workspace = true
 chrono.workspace = true
+sys-locale = "0.3"
 # Checking that an update is signed and whole: ring is already here under
 # rustls, and semver already in the lock file.
 ring = "0.17"

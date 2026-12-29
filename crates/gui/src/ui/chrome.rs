@@ -106,7 +106,7 @@ impl Chat {
                                     .text_color(cx.theme().muted_foreground),
                             )
                             .tooltip_with_action(
-                                "Toggle right panel",
+                                tr("Toggle right panel"),
                                 &crate::ui::panel::TogglePanel,
                                 Some("Chat"),
                             )
@@ -129,11 +129,12 @@ impl Chat {
     fn bar_title(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.store.active;
         let title = self.store.conversations[active].title.trim();
-        let title: SharedString = if title.is_empty() {
-            "New session".into()
-        } else {
-            title.to_owned().into()
-        };
+        let title: SharedString =
+            if title.is_empty() || untouched(&self.store.conversations[active]) {
+                tr("New session").into()
+            } else {
+                title.to_owned().into()
+            };
         div()
             .flex_1()
             .min_w_0()
@@ -163,10 +164,10 @@ impl Chat {
                     .text_xs()
                     .text_color(muted)
                     .child(Icon::new(AppIcon::Search).size_3())
-                    .when(words, |this| this.child("Search or run a command"))
+                    .when(words, |this| this.child(tr("Search or run a command")))
                     .children(key.map(|key| Kbd::format(&key))),
             )
-            .when(!words, |this| this.tooltip("Search or run a command"))
+            .when(!words, |this| this.tooltip(tr("Search or run a command")))
             .on_click(cx.listener(|this, _, window, cx| this.open_palette(window, cx)))
     }
 
@@ -177,13 +178,13 @@ impl Chat {
             .as_ref()
             .map(|a| a.name.split(' ').next().unwrap_or("").to_owned())
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Guest".into())
+            .unwrap_or_else(|| tr("Guest").into())
             .into();
         let signed_in = self.account.is_some();
         // While the browser has the sign-in, the chip says so.
         let waiting = self.sign_in_url.is_some();
         let name: SharedString = if waiting && !signed_in {
-            "Signing in…".into()
+            tr("Signing in…").into()
         } else {
             name
         };
@@ -219,21 +220,21 @@ impl Chat {
                 let menu = menu
                     .min_w(px(180.))
                     .item(
-                        PopupMenuItem::new("Account")
+                        PopupMenuItem::new(tr("Account"))
                             .icon(Icon::new(IconName::CircleUser))
                             .on_click(move |_, window, cx| {
                                 account.update(cx, |this, cx| this.open_account(window, cx))
                             }),
                     )
                     .item(
-                        PopupMenuItem::new("Usage")
+                        PopupMenuItem::new(tr("Usage"))
                             .icon(Icon::new(AppIcon::Clock))
                             .on_click(move |_, window, cx| {
                                 usage.update(cx, |this, cx| this.open_usage(window, cx))
                             }),
                     )
                     .item(
-                        PopupMenuItem::new("Settings")
+                        PopupMenuItem::new(tr("Settings"))
                             .icon(Icon::new(IconName::Settings))
                             .on_click(move |_, window, cx| {
                                 settings.update(cx, |this, cx| this.open_settings(window, cx))
@@ -241,26 +242,26 @@ impl Chat {
                     );
                 crate::ui::profiles::menu(menu, window, cx, chat.clone())
                     .item(
-                        PopupMenuItem::new("Set up Letronna")
+                        PopupMenuItem::new(tr("Set up Letronna"))
                             .icon(Icon::new(AppIcon::Sparkles))
                             .on_click(move |_, _, cx| {
                                 setup.update(cx, |this, cx| this.open_setup(cx))
                             }),
                     )
                     .item(
-                        PopupMenuItem::new("Guide")
+                        PopupMenuItem::new(tr("Guide"))
                             .icon(Icon::new(IconName::Info))
                             .on_click(|_, _, cx| cx.open_url(GUIDE)),
                     )
                     .separator()
                     .item(
-                        PopupMenuItem::new(if signed_in {
+                        PopupMenuItem::new(tr(if signed_in {
                             "Sign out"
                         } else if waiting {
                             "Open the sign-in page again"
                         } else {
                             "Sign in"
-                        })
+                        }))
                         .icon(Icon::new(IconName::CircleUser))
                         .on_click(move |_, window, cx| {
                             auth.update(cx, |this, cx| {
@@ -305,7 +306,7 @@ impl Chat {
                     .gap_1p5()
                     .items_center()
                     .child(div().size(px(6.)).rounded_full().bg(dot))
-                    .child(div().text_color(cx.theme().foreground).child("Gateway"))
+                    .child(div().text_color(cx.theme().foreground).child(tr("Gateway")))
                     .child(state),
             )
             .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
@@ -325,13 +326,13 @@ impl Chat {
                 .plain(cx)
                 .xsmall()
                 .text_color(cx.theme().muted_foreground)
-                .tooltip("Attach a project folder")
+                .tooltip(tr("Attach a project folder"))
                 .child(
                     h_flex()
                         .gap_1()
                         .items_center()
                         .child(Icon::new(AppIcon::Folder).size_3())
-                        .child("No project"),
+                        .child(tr("No project")),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.attach_workspace(window, cx)))
                 .into_any_element();
@@ -377,14 +378,14 @@ impl Chat {
             .dropdown_menu_with_anchor(gpui::Anchor::BottomLeft, move |menu, _, cx| {
                 let open = chat.clone();
                 let mut menu = menu.min_w(px(220.)).item(
-                    PopupMenuItem::new("Open folder…")
+                    PopupMenuItem::new(tr("Open folder…"))
                         .icon(Icon::new(AppIcon::Folder))
                         .on_click(move |_, window, cx| {
                             open.update(cx, |this, cx| this.attach_workspace(window, cx))
                         }),
                 );
                 if !recent.is_empty() {
-                    menu = menu.separator().label("Recent");
+                    menu = menu.separator().label(tr("Recent"));
                     for folder in &recent {
                         let name = folder
                             .file_name()

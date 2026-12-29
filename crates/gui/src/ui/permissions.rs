@@ -52,7 +52,9 @@ impl Chat {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("None kept yet. \"Always allow\" on a call's card adds one here."),
+                    .child(tr(
+                        "None kept yet. \"Always allow\" on a call's card adds one here.",
+                    )),
             );
         }
         for (effect, title) in [
@@ -77,7 +79,7 @@ impl Chat {
                             .plain(cx)
                             .xsmall()
                             .icon(Icon::new(AppIcon::Trash))
-                            .tooltip("Remove")
+                            .tooltip(tr("Remove"))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.forget_rule(&gone, cx)),
                             ),
