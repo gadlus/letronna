@@ -2,6 +2,16 @@
 
 Most settings are in the window's Settings and in `/` commands. Both are stored in `settings.json` in the [data folder](data-and-privacy.md). The other files there are described in [Extending](extending.md).
 
+## Language
+
+In **Settings › Appearance › Language**, choose **Follow system**, **English** or **简体中文**. The window changes immediately. Start a new terminal session to use the same choice there. For a terminal-only installation, set `"language": "zh-CN"`, `"en"` or `"system"` in the existing `settings.json` with Letronna closed.
+
+[View the language selector in Simplified Chinese](images/language-zh-CN.png).
+
+Follow system uses Simplified Chinese for Chinese locales such as `zh-CN`, `zh-SG` and `zh-Hans`. Traditional Chinese and other unsupported locales use English. Translation is partial. Commands, model IDs and machine-readable output stay the same.
+
+To contribute translations, edit [the Simplified Chinese catalog](../crates/core/locales/zh-CN.json). The keys are the English fallback strings. Preserve each `{}` placeholder in the translation. The [CLI help files](../crates/cli/locales) keep the same flags and command names in both languages.
+
 ## Environment variables
 
 ### Install

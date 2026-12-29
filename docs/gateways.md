@@ -28,6 +28,14 @@ Manage them in Settings › Accounts, or with `/connect`. The page is built to f
 - **Add an account**: a tile for each provider not yet set up, saying how it is paid (Plan · sign in, Plan · API key, API key, Runs on this computer). A click opens its sign-in or key field under the tiles. **Your own server** adds a gateway of your own, and a provider that comes in a plugin that is off says **Turn on in Plugins**.
 - **More options**, folded: the order for when one runs out, and the local endpoint.
 
+## Extra model IDs for a custom API
+
+After connecting **Custom** or **Your own server**, open **Settings › Model**. In **Additional models** for that gateway, enter comma-separated IDs such as `chat, coder, vendor/model:latest` and choose **Save**. Clear the field and save to remove the extra entries.
+
+The composer lists these IDs alongside any returned by the server, even when the server has no model list. Selecting a custom model changes the current chat only. **Default model** still controls new chats. Extra entries are separate from automatic fallbacks.
+
+See the [custom model settings](images/custom-models.png) and the [picker after switching models](images/custom-model-picker.png).
+
 ## More than one account
 
 A provider you pay with a key or a sign-in takes more than one account: a work ChatGPT plan beside a personal one, a second Claude subscription, another OpenAI or OpenCode Go/Zen key. In Settings › Accounts, **Add another ChatGPT account** under the provider's last account asks for a name, such as Work, then the same key or sign-in as the first. In the terminal, `/connect` offers the same. Letronna, This computer, Ollama and Custom take one each; a second server is a gateway of your own.
