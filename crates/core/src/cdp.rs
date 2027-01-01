@@ -239,7 +239,7 @@ fn first_existing(paths: &[PathBuf]) -> Option<PathBuf> {
 
 /// Every place a browser might be, most wanted first.
 fn candidates() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = std::env::var_os("LETRONNA_BROWSER")
+    let mut paths: Vec<PathBuf> = crate::browser::local_browser_choice()
         .map(PathBuf::from)
         .into_iter()
         .collect();

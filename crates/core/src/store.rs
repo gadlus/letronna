@@ -374,6 +374,9 @@ pub struct Settings {
     /// than each having a private one, forgotten when Letronna quits.
     #[serde(default)]
     pub browser_shared: bool,
+    /// Local browser executable, `safari`, or empty for automatic detection.
+    #[serde(default)]
+    pub browser_path: String,
     /// The agent browses unseen: the browser panel does not open by itself
     /// when it uses the browser, though it can still be opened to look.
     #[serde(default)]
@@ -708,6 +711,7 @@ impl Default for Settings {
             active_id: 0,
             manual_updates: false,
             browser_shared: false,
+            browser_path: String::new(),
             browse_unseen: false,
             preview_opens_by_itself: true,
             appearance: String::new(),

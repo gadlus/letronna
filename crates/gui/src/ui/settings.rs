@@ -129,6 +129,43 @@ impl Chat {
         cx.notify();
     }
 
+    fn save_browser_path(&mut self, path: String, cx: &mut Context<Self>) {
+        if !path.is_empty()
+            && !(cfg!(target_os = "macos") && path == "safari")
+            && !(std::path::Path::new(&path).is_absolute() && std::path::Path::new(&path).is_file())
+        {
+            self.error = Some("Enter the absolute path to a browser executable, or leave it blank for automatic detection.".into());
+            cx.notify();
+            return;
+        }
+        self.error = None;
+        self.store.settings.browser_path = path;
+        self.save();
+        letronna_core::browser::restart();
+        cx.notify();
+    }
+
+    fn pick_browser_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else { return };
+            let Some(path) = paths.first() else { return };
+            let _ = this.update_in(cx, |this, _, cx| {
+                let Some(path) = path.to_str() else {
+                    this.error = Some("The browser path is not valid UTF-8.".into());
+                    cx.notify();
+                    return;
+                };
+                this.save_browser_path(path.to_owned(), cx);
+            });
+        }).detach();
+    }
+
     /// Use the browser at the address in the field, or with none this
     /// computer's; the one running now is let go of, its pages kept.
     pub(crate) fn save_browser_address(&mut self, cx: &mut Context<Self>) {
@@ -1528,6 +1565,43 @@ fn elsewhere_row(chat: &Entity<Chat>, address: &Entity<InputState>, cx: &App) ->
         )
 }
 
+fn local_browser_row(chat: &Entity<Chat>, saved: &str, cx: &App) -> Div {
+    let current = match saved {
+        "" => 0,
+        "safari" if cfg!(target_os = "macos") => 1,
+        _ => 2,
+    };
+    let labels = ["Automatic detection", "Safari (experimental)", "Other…"];
+    let choose = chat.clone();
+    v_flex()
+        .gap_2()
+        .child(div().text_sm().child(tr("Local browser")))
+        .when(current == 2, |row| {
+            row.child(div().text_xs().text_color(cx.theme().muted_foreground).child(saved.to_owned()))
+        })
+        .child(
+            Button::new("local-browser-choice")
+                .small()
+                .child(h_flex().gap_1().items_center().child(tr(labels[current]))
+                    .child(Icon::new(IconName::ChevronDown).size_3()))
+                .dropdown_menu(move |mut menu, _, _| {
+                    for (index, label) in labels.into_iter().enumerate() {
+                        if index == 1 && !cfg!(target_os = "macos") { continue; }
+                        let chat = choose.clone();
+                        menu = menu.item(PopupMenuItem::new(tr(label)).checked(current == index)
+                            .on_click(move |_, window, cx| {
+                                chat.update(cx, |this, cx| match index {
+                                    0 => this.save_browser_path(String::new(), cx),
+                                    1 => this.save_browser_path("safari".into(), cx),
+                                    _ => this.pick_browser_path(window, cx),
+                                });
+                            }));
+                    }
+                    menu
+                }),
+        )
+}
+
 fn keep_row(chat: &Entity<Chat>, days: &Entity<InputState>, kept: u32, cx: &App) -> Div {
     let now = match kept {
         0 => "Now every session is kept.".to_owned(),
@@ -1862,6 +1936,7 @@ fn privacy_page(
         ))
         .child(browser)
         .child(seen)
+        .child(card(local_browser_row(chat, &settings.browser_path, cx), cx))
         .child(card(elsewhere_row(chat, address, cx), cx))
         .child(heading(
             "Discord Rich Presence",

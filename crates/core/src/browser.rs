@@ -719,7 +719,14 @@ fn safari_selected() -> bool {
 
 /// Whether the experimental Safari backend is selected.
 pub fn is_safari() -> bool {
-    std::env::var("LETRONNA_BROWSER").as_deref() == Ok("safari")
+    local_browser_choice().is_some_and(|choice| choice == "safari")
+}
+
+pub(crate) fn local_browser_choice() -> Option<std::ffi::OsString> {
+    std::env::var_os("LETRONNA_BROWSER").or_else(|| {
+        let path = crate::store::current_settings().browser_path;
+        (!path.is_empty()).then(|| path.into())
+    })
 }
 
 /// Poll only the session belonging to the conversation currently displayed.
