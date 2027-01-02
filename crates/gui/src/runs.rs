@@ -28,6 +28,20 @@ use letronna_core::messaging::{Config, Incoming, Source};
 use letronna_core::remote::{self, AT_ONCE, Dispatcher, Host};
 use std::collections::BTreeMap;
 
+/// An Antigravity permission card tied to one held run.
+pub(crate) struct AcpAsk {
+    pub(crate) session: u64,
+    pub(crate) cancel: Cancel,
+    pub(crate) permission: crate::antigravity::Permission,
+    pub(crate) reply: async_channel::Sender<Option<String>>,
+}
+
+impl Drop for AcpAsk {
+    fn drop(&mut self) {
+        self.reply.close();
+    }
+}
+
 /// A run beside the chat, as the sidebar lists it and a stop reaches it.
 pub(crate) struct Run {
     /// Its session's title, or the scheduled job's name.
@@ -296,6 +310,59 @@ impl Chat {
     }
 
     /// Take each held run's steps as they come, for its session's view.
+    pub(crate) fn watch_acp_requests(
+        requests: async_channel::Receiver<AcpAsk>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            while let Ok(ask) = requests.recv().await {
+                if this.update(cx, |this, cx| {
+                    if ask.cancel.is_set() || ask.reply.is_closed() || !this.runs.get(&ask.session)
+                        .is_some_and(|run| run.held && run.cancel.same(&ask.cancel))
+                    {
+                        return;
+                    }
+                    let Some(ix) = this.store.index_of(ask.session) else { return; };
+                    match this.mode(ask.session) {
+                        Mode::DontAsk => {
+                            let _ = ask.reply.try_send(None);
+                            return;
+                        }
+                        Mode::Bypass => {
+                            if let Some(id) = crate::antigravity::bypass_option(&ask.permission) {
+                                let _ = ask.reply.try_send(Some(id.to_owned()));
+                                return;
+                            }
+                        }
+                        _ => {}
+                    }
+                    if this.page != Page::Chat || this.store.active != ix {
+                        let title = &this.store.conversations[ix].title;
+                        this.error = Some(format!("\"{title}\" is waiting for your answer."));
+                    }
+                    this.acp_asks.push_back(ask);
+                    cx.notify();
+                }).is_err() {
+                    break;
+                }
+            }
+        }).detach();
+    }
+
+    pub(crate) fn answer_acp(
+        &mut self,
+        reply: &async_channel::Sender<Option<String>>,
+        choice: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.acp_asks.iter().position(|ask| ask.reply.same_channel(reply));
+        if let Some(ask) = at.and_then(|at| self.acp_asks.remove(at)) {
+            let choice = if ask.cancel.is_set() { None } else { choice };
+            let _ = ask.reply.try_send(choice);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn watch_run_steps(
         steps: async_channel::Receiver<(u64, Step)>,
         cx: &mut Context<Self>,
@@ -355,7 +422,12 @@ impl Chat {
         self.fill_now(ix);
         // Checked here, where Settings can open about it, rather than once
         // the run starts.
-        if let Err(error) = self.connection_for(ix, None) {
+        if self.on_antigravity(ix) && images.is_empty() && prompt.trim().is_empty() {
+            self.error = Some("Enter a message or attach an image for Antigravity.".into());
+            cx.notify();
+            return Err(());
+        }
+        if !self.on_antigravity(ix) && let Err(error) = self.connection_for(ix, None) {
             self.error = Some(error);
             cx.notify();
             return Err(());
@@ -669,6 +741,12 @@ impl Chat {
     /// that only the run writes, and send its end back when it is done.
     fn spawn_run(&self, id: u64, cancel: Cancel, remote: Option<Remote>) -> Result<(), String> {
         let ix = self.store.index_of(id).ok_or("its session was deleted.")?;
+        if self.on_antigravity(ix) {
+            if remote.is_some() || self.runs.get(&id).is_some_and(|run| run.source.is_some()) {
+                return Err("Antigravity ACP is only available for local GUI chat.".into());
+            }
+            return self.spawn_antigravity(ix, cancel);
+        }
         let mut connection = self.connection_for(ix, remote)?;
         let conversation = &self.store.conversations[ix];
         connection.workspace = conversation.workspace.clone();
@@ -741,6 +819,59 @@ impl Chat {
         Ok(())
     }
 
+    fn spawn_antigravity(&self, ix: usize, cancel: Cancel) -> Result<(), String> {
+        let conversation = &self.store.conversations[ix];
+        let (id, from) = (conversation.id, conversation.messages.len());
+        let selected = self.store.model(ix).1;
+        let model = (!selected.is_empty()
+            && selected != letronna_core::gateway::ANTIGRAVITY_ACP
+            && selected != "default")
+            .then(|| selected.to_owned());
+        let prompt = crate::antigravity::prompt(&conversation.messages)?;
+        let (cwd, todos) = (conversation.workspace.clone(), conversation.todos.clone());
+        let (steps, ends) = (self.run_steps.clone(), self.run_ends.clone());
+        let requests = self.acp_requests.clone();
+        let mode = self.mode(id);
+        std::thread::Builder::new().name("antigravity-acp".into()).spawn(move || {
+            let mut answer = String::new();
+            let mut calls = std::collections::HashSet::new();
+            let result = crate::antigravity::turn(cwd.as_deref(), model.as_deref(), &prompt, mode == Mode::Bypass, &cancel, |chunk| {
+                answer.push_str(chunk);
+                let _ = steps.try_send((id, Step::Said(chunk.to_owned())));
+            }, |call| {
+                if calls.insert(call.id.clone()) {
+                    let _ = steps.try_send((id, Step::Asked(letronna_core::chat::ToolCall {
+                        id: call.id.clone(), name: call.title.unwrap_or_else(|| "Antigravity tool".into()), arguments: "{}".into(),
+                    })));
+                }
+                if matches!(call.status.as_deref(), Some("completed" | "failed")) {
+                    let failed = call.status.as_deref() == Some("failed");
+                    let _ = steps.try_send((id, Step::Finished { id: call.id, output: call.status.unwrap_or_default(), failed }));
+                }
+            }, |permission, reply| {
+                if cancel.is_set() || mode == Mode::DontAsk {
+                    let _ = reply.try_send(None);
+                    return;
+                }
+                if mode == Mode::Bypass && let Some(option) = crate::antigravity::bypass_option(&permission) {
+                    let _ = reply.try_send(Some(option.to_owned()));
+                    return;
+                }
+                let _ = requests.try_send(AcpAsk { session: id, cancel: cancel.clone(), permission, reply });
+            });
+            let added = if answer.is_empty() { Vec::new() } else {
+                vec![Message { role: "assistant".into(), content: answer.clone(), ..Default::default() }]
+            };
+            let _ = ends.send_blocking(Finished {
+                session: id, from, added, todos,
+                stopped: cancel.is_set(),
+                failed: result.is_err() && !cancel.is_set(),
+                text: result.err().unwrap_or(answer),
+            });
+        }).map_err(|e| format!("Could not start the ACP run: {e}"))?;
+        Ok(())
+    }
+
     /// Take a held run's end into its session and save it.
     fn finish_run(&mut self, mut finished: Finished, cx: &mut Context<Self>) {
         let Some(run) = apply(&mut self.runs, &mut self.store.conversations, &mut finished) else {
@@ -783,6 +914,7 @@ impl Chat {
             None => self.name_after_first_reply(id, cx),
         }
         self.typing.remove(&id);
+        self.acp_asks.retain(|ask| !ask.cancel.same(&run.cancel));
         // Nothing waits on the run's own cards now; dropped, they are
         // declined. Its helpers' stay, since one in the background outlives
         // the run that started it.

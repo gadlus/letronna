@@ -1570,7 +1570,7 @@ pub(crate) fn base64(text: &str) -> Option<Vec<u8>> {
 /// An image file as a `data:` address, which is how a chat request carries
 /// a picture. None when the file cannot be read, is not a picture every
 /// provider takes, or is larger than `PICTURE_BYTES`.
-pub(crate) fn data_url(path: &Path) -> Option<String> {
+pub fn data_url(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
     if bytes.len() > PICTURE_BYTES {
         return None;

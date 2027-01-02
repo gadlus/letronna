@@ -358,6 +358,12 @@ impl Chat {
         let here = self.store.conversations[self.store.active].id;
         self.model_open = true;
         self.look_at_this_computer(cx);
+        if letronna_core::gateway::antigravity_offered()
+            && self.acp_models.is_empty()
+            && !self.loading_acp_models
+        {
+            self.load_acp_models(cx);
+        }
         self.model_kind = self.media_kinds.get(&here).copied().unwrap_or("chat");
         self.model_search.update(cx, |search, cx| {
             search.set_value("", window, cx);
@@ -383,6 +389,16 @@ impl Chat {
     fn listed_models(&self) -> Vec<(String, String)> {
         let (on, current) = self.store.model(self.store.active);
         let mut models = self.models.clone();
+        if letronna_core::gateway::antigravity_offered() {
+            let acp = letronna_core::gateway::ANTIGRAVITY_ACP;
+            if self.acp_models.is_empty() {
+                models.push((acp.to_owned(), acp.to_owned()));
+            } else {
+                for model in &self.acp_models {
+                    models.push((acp.to_owned(), model.id.clone()));
+                }
+            }
+        }
         self.store.settings.add_custom_models(&mut models);
         letronna_core::gateway::one_per_provider(models, (on, current))
     }
@@ -449,6 +465,8 @@ impl Chat {
             query.is_empty()
                 || id.to_lowercase().contains(&query)
                 || gw.to_lowercase().contains(&query)
+                || (gw == letronna_core::gateway::ANTIGRAVITY_ACP
+                    && self.acp_model_label(gw, id).to_lowercase().contains(&query))
         });
         ids
     }
@@ -481,6 +499,9 @@ impl Chat {
             None if on == letronna_core::on_device::NAME => {
                 letronna_core::on_device::entry(&current)
                     .map_or_else(|| current.clone(), |entry| entry.name.to_owned())
+            }
+            None if on == letronna_core::gateway::ANTIGRAVITY_ACP => {
+                self.acp_model_label(&on, &current)
             }
             None => current.rsplit('/').next().unwrap_or(&current).to_string(),
         };
@@ -550,6 +571,11 @@ impl Chat {
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(match upgrade {
                                     true => format!("{gw} · Free plan"),
+                                    false if gw == letronna_core::gateway::ANTIGRAVITY_ACP
+                                        && self.loading_acp_models =>
+                                    {
+                                        format!("{gw} · Loading models…")
+                                    }
                                     false => gw.clone(),
                                 }),
                         )
@@ -557,6 +583,20 @@ impl Chat {
                             row.child(upgrade_button("model-upgrade", cx))
                         }),
                 );
+                if gw == letronna_core::gateway::ANTIGRAVITY_ACP
+                    && self.acp_models.is_empty()
+                    && !self.loading_acp_models
+                    && let Some(err) = &self.acp_models_error
+                {
+                    list = list.child(
+                        div()
+                            .px_2()
+                            .pb_1()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(err.clone()),
+                    );
+                }
             }
             let active = making.is_none() && gw == on && id == current;
             let (pick_gw, pick) = (gw.clone(), id.clone());
@@ -578,7 +618,11 @@ impl Chat {
                                     .min_w_0()
                                     .truncate()
                                     .when(active && !unpaid, |d| d.text_color(cx.theme().link))
-                                    .child(id),
+                                    .child(if gw == letronna_core::gateway::ANTIGRAVITY_ACP {
+                                        self.acp_model_label(&gw, &id)
+                                    } else {
+                                        id
+                                    }),
                             )
                             // A perk pays for it today, so the Free plan
                             // can use it.

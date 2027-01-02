@@ -1115,13 +1115,28 @@ pub(crate) fn local(url: &reqwest::Url) -> bool {
 fn title_of(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let start = lower.find("<title")?;
-    let open = start + lower[start..].find('>')? + 1;
+    let open = tag_end(html, start)? + 1;
     let end = open + lower[open..].find("</title")?;
     Some(tidy(&decode(&html[open..end]))).filter(|title| !title.is_empty())
 }
 
 /// An HTML page as markdown: a line per block, and its links, headings and
 /// code, a link made absolute against `base`, where the page was read.
+// A greater-than sign inside a quoted attribute is not the end of the tag.
+fn tag_end(html: &str, open: usize) -> Option<usize> {
+    let mut quote = None;
+    for (i, byte) in html[open + 1..].bytes().enumerate() {
+        match quote {
+            Some(mark) if byte == mark => quote = None,
+            Some(_) => {}
+            None if matches!(byte, b'\'' | b'"') => quote = Some(byte),
+            None if byte == b'>' => return Some(open + 1 + i),
+            None => {}
+        }
+    }
+    None
+}
+
 fn text_of(html: &str, base: &reqwest::Url) -> String {
     // Lowercasing only ASCII keeps every byte where it was, so positions
     // found in one string cut the other.
@@ -1146,7 +1161,7 @@ fn text_of(html: &str, base: &reqwest::Url) -> String {
                 .map_or(html.len(), |i| open + i + 3);
             continue;
         }
-        let Some(close) = html[open..].find('>').map(|i| open + i) else {
+        let Some(close) = tag_end(html, open) else {
             at = html.len();
             break;
         };
@@ -1794,6 +1809,17 @@ mod tests {
         );
         assert!(!text.contains("hidden") && !text.contains("color"));
         assert_eq!(title_of(PAGE).as_deref(), Some("Rust & Letronna"));
+    }
+
+    #[test]
+    fn quoted_tag_attributes_do_not_leak_into_page_text() {
+        let url = reqwest::Url::parse("https://example.com/").unwrap();
+        let html = r#"<title data-label="a > b">Guide</title><h1 data-label='x > y'>Heading</h1><a title="a > b" href="/docs">Docs</a>"#;
+        let page = readable(html, "text/html", &url).unwrap();
+        assert!(page.starts_with("Guide\n\n"), "{page}");
+        assert!(page.contains("# Heading"), "{page}");
+        assert!(page.contains("[Docs](https://example.com/docs)"), "{page}");
+        assert!(!page.contains("data-label") && !page.contains("a > b"), "{page}");
     }
 
     #[test]

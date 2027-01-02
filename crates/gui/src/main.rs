@@ -6,6 +6,7 @@ mod platform;
 mod plugins;
 mod prelude;
 mod runs;
+mod antigravity;
 mod theme;
 mod ui;
 
@@ -847,6 +848,7 @@ fn main() {
                 Box::new(plugins::hello::Hello::new()),
                 Box::new(plugins::chatgpt::ChatGpt::new()),
                 Box::new(plugins::claude::Claude::new()),
+                Box::new(plugins::antigravity::Antigravity::new()),
             ],
         );
         // MCP servers can take seconds to start; started with the window,

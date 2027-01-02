@@ -129,6 +129,43 @@ impl Chat {
         cx.notify();
     }
 
+    fn save_browser_path(&mut self, path: String, cx: &mut Context<Self>) {
+        if !path.is_empty()
+            && !(cfg!(target_os = "macos") && path == "safari")
+            && !(std::path::Path::new(&path).is_absolute() && std::path::Path::new(&path).is_file())
+        {
+            self.error = Some("Enter the absolute path to a browser executable, or leave it blank for automatic detection.".into());
+            cx.notify();
+            return;
+        }
+        self.error = None;
+        self.store.settings.browser_path = path;
+        self.save();
+        letronna_core::browser::restart();
+        cx.notify();
+    }
+
+    fn pick_browser_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else { return };
+            let Some(path) = paths.first() else { return };
+            let _ = this.update_in(cx, |this, _, cx| {
+                let Some(path) = path.to_str() else {
+                    this.error = Some("The browser path is not valid UTF-8.".into());
+                    cx.notify();
+                    return;
+                };
+                this.save_browser_path(path.to_owned(), cx);
+            });
+        }).detach();
+    }
+
     /// Use the browser at the address in the field, or with none this
     /// computer's; the one running now is let go of, its pages kept.
     pub(crate) fn save_browser_address(&mut self, cx: &mut Context<Self>) {
@@ -870,6 +907,9 @@ impl Chat {
         self.settings_focus.focus(window, cx);
         // The terminal may have signed in or out since this last looked.
         self.refresh_account(cx);
+        if *self.settings_page.read(cx) == "Accounts" {
+            self.refresh_antigravity_quota(cx);
+        }
         if *self.settings_page.read(cx) == "Usage" {
             self.load_usage(cx);
         }
@@ -1304,6 +1344,7 @@ impl Chat {
                 let cols = ((body + px(8.)) / px(176.)).floor().clamp(2., 5.) as u16;
                 gateway_page(
                     self.gateway_rows(),
+                    super::account::antigravity_quota_section(&chat, self, cx),
                     cols,
                     &pick,
                     &endpoint,
@@ -1426,6 +1467,9 @@ fn show_page(name: &'static str, page: &Entity<&'static str>, chat: &Entity<Chat
         *p = name;
         cx.notify();
     });
+    if name == "Accounts" {
+        chat.update(cx, |this, cx| this.refresh_antigravity_quota(cx));
+    }
     if name == "Usage" {
         chat.update(cx, |this, cx| this.load_usage(cx));
     }
@@ -1525,6 +1569,43 @@ fn elsewhere_row(chat: &Entity<Chat>, address: &Entity<InputState>, cx: &App) ->
                             save.update(cx, |this, cx| this.save_browser_address(cx))
                         }),
                 ),
+        )
+}
+
+fn local_browser_row(chat: &Entity<Chat>, saved: &str, cx: &App) -> Div {
+    let current = match saved {
+        "" => 0,
+        "safari" if cfg!(target_os = "macos") => 1,
+        _ => 2,
+    };
+    let labels = ["Automatic detection", "Safari (experimental)", "Other…"];
+    let choose = chat.clone();
+    v_flex()
+        .gap_2()
+        .child(div().text_sm().child(tr("Local browser")))
+        .when(current == 2, |row| {
+            row.child(div().text_xs().text_color(cx.theme().muted_foreground).child(saved.to_owned()))
+        })
+        .child(
+            Button::new("local-browser-choice")
+                .small()
+                .child(h_flex().gap_1().items_center().child(tr(labels[current]))
+                    .child(Icon::new(IconName::ChevronDown).size_3()))
+                .dropdown_menu(move |mut menu, _, _| {
+                    for (index, label) in labels.into_iter().enumerate() {
+                        if index == 1 && !cfg!(target_os = "macos") { continue; }
+                        let chat = choose.clone();
+                        menu = menu.item(PopupMenuItem::new(tr(label)).checked(current == index)
+                            .on_click(move |_, window, cx| {
+                                chat.update(cx, |this, cx| match index {
+                                    0 => this.save_browser_path(String::new(), cx),
+                                    1 => this.save_browser_path("safari".into(), cx),
+                                    _ => this.pick_browser_path(window, cx),
+                                });
+                            }));
+                    }
+                    menu
+                }),
         )
 }
 
@@ -1862,6 +1943,7 @@ fn privacy_page(
         ))
         .child(browser)
         .child(seen)
+        .child(card(local_browser_row(chat, &settings.browser_path, cx), cx))
         .child(card(elsewhere_row(chat, address, cx), cx))
         .child(heading(
             "Discord Rich Presence",
@@ -4080,7 +4162,7 @@ fn provider_id(provider: &str) -> usize {
 /// How much of each window of an account's plan is left: a thin bar each
 /// that shrinks as the plan is used, as the "left" beside it says, green
 /// with room, amber with a fifth or less left, and when it starts again.
-fn usage_bars(windows: &[letronna_core::providers::usage::Window], cx: &App) -> Div {
+pub(super) fn usage_bars(windows: &[letronna_core::providers::usage::Window], cx: &App) -> Div {
     let now = letronna_core::chat::now();
     let mut bars = v_flex().gap_2();
     for window in windows.iter().take(4) {
@@ -4442,6 +4524,7 @@ const ADD_ACCOUNT: &str = "add-account:";
 #[allow(clippy::too_many_arguments)]
 fn gateway_page(
     rows: Vec<GatewayRow>,
+    antigravity: Div,
     cols: u16,
     pick: &Entity<String>,
     endpoint: &Entity<InputState>,
@@ -4484,7 +4567,10 @@ fn gateway_page(
                     .text_color(cx.theme().link)
                     .label(tr("Check now"))
                     .on_click(move |_, _, cx| {
-                        refresh.update(cx, |this, cx| this.refresh_usage(true, cx))
+                        refresh.update(cx, |this, cx| {
+                            this.refresh_usage(true, cx);
+                            this.refresh_antigravity_quota(cx);
+                        })
                     }),
             )
     });
@@ -4513,6 +4599,7 @@ fn gateway_page(
                     _ => account_list(connected, pick, endpoint, key, page, chat, cx),
                 }),
         )
+        .child(antigravity)
         .child(add_tiles(to_add, cols, pick, endpoint, key, name, page, chat, cx))
         .child(more_options(more.0, more.1, chat, cx))
 }

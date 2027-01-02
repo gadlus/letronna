@@ -523,6 +523,16 @@ impl Chat {
                     .as_ref()
                     .map(|holder| div().min_w_0().truncate().child(holder.line())),
             )
+            .when(self.on_antigravity(self.store.active), |bar| {
+                bar.child(Button::new("acp-quota").plain(cx).xsmall().label("Antigravity quota")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.settings_page.update(cx, |page, cx| {
+                            *page = "Accounts";
+                            cx.notify();
+                        });
+                        this.open_settings(window, cx);
+                    })))
+            })
             .children(self.context_chip(cx))
             // The first to give way when the bar is narrow, as the panel
             // docked beside the chat makes it.
@@ -548,6 +558,9 @@ impl Chat {
     /// it. Click, or open with the keyboard, for the breakdown. `None`
     /// before there is a reply to read it from.
     fn context_chip(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if self.on_antigravity(self.store.active) {
+            return None;
+        }
         let reply = self.store.conversations[self.store.active]
             .messages
             .iter()
@@ -594,6 +607,11 @@ impl Chat {
     /// tools is done off the window's thread, so a slow disk or a big
     /// project cannot stall a frame; the popover opens when it is done.
     pub(crate) fn open_context_popover(&mut self, cx: &mut Context<Self>) {
+        if self.on_antigravity(self.store.active) {
+            self.note = Some("Antigravity does not report context usage here. Check quota in Settings → Accounts.".into());
+            cx.notify();
+            return;
+        }
         if self.context_report.is_some() {
             return;
         }

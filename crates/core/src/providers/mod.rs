@@ -303,7 +303,7 @@ pub fn starts_on(id: &str) -> bool {
 
 /// Whether the plugin `id` is on: as the window said, or, in a process with
 /// no plugins of its own such as the terminal, as the window saved it.
-fn plugged(id: &str) -> bool {
+pub fn plugged(id: &str) -> bool {
     if let Some(on) = switched().lock().ok().and_then(|s| s.get(id).copied()) {
         return on;
     }
@@ -349,6 +349,16 @@ pub(crate) mod tests {
         assert!(!super::offered("Claude"));
         plugged_in("claude");
         assert!(super::offered("Claude"));
+    }
+
+    #[test]
+    fn antigravity_acp_is_off_until_its_plugin_is_on() {
+        let _held = super::auth::tests::vault("plugged-antigravity");
+        assert!(!crate::gateway::antigravity_offered());
+        super::plug(crate::gateway::ANTIGRAVITY_ACP_PLUGIN, true);
+        assert!(crate::gateway::antigravity_offered());
+        super::plug(crate::gateway::ANTIGRAVITY_ACP_PLUGIN, false);
+        assert!(!crate::gateway::antigravity_offered());
     }
 
     #[test]

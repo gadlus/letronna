@@ -22,6 +22,57 @@ impl Chat {
         self.load_teams(cx);
     }
 
+    /// Fetch Antigravity CLI quota (`agy usage --json`) off the window's thread.
+    pub(crate) fn refresh_antigravity_quota(&mut self, cx: &mut Context<Self>) {
+        if self.antigravity_quota_loading {
+            return;
+        }
+        self.antigravity_quota_loading = true;
+        cx.notify();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = tx.send_blocking(crate::antigravity::usage());
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(result) = rx.recv().await {
+                let _ = this.update(cx, |this, cx| {
+                    this.antigravity_quota = Some(result);
+                    this.antigravity_quota_loading = false;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn sign_in_antigravity(&mut self, cx: &mut Context<Self>) {
+        if self.antigravity_login_busy {
+            return;
+        }
+        self.antigravity_login_busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::antigravity::login() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.antigravity_login_busy = false;
+                match result {
+                    Ok(()) => {
+                        this.refresh_antigravity_quota(cx);
+                        this.load_acp_models(cx);
+                    }
+                    Err(err) => {
+                        this.antigravity_quota = Some(Err(err));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// The teams this account is in, fetched off the window's thread.
     fn load_teams(&mut self, cx: &mut Context<Self>) {
         let (tx, rx) = async_channel::bounded(1);
@@ -181,7 +232,7 @@ pub(crate) fn account_page(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
                 ))
                 .child(waiting_card(chat, url, cx));
         }
-        let chat = chat.clone();
+        let sign_in_chat = chat.clone();
         return v_flex()
             .gap_4()
             .child(super::settings::heading(
@@ -197,7 +248,7 @@ pub(crate) fn account_page(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
                         .loading(busy)
                         .disabled(busy)
                         .label(tr("Sign in in the browser"))
-                        .on_click(move |_, _, cx| chat.update(cx, |this, cx| this.sign_in(cx))),
+                        .on_click(move |_, _, cx| sign_in_chat.update(cx, |this, cx| this.sign_in(cx))),
                 ),
             )
             .children(note);
@@ -275,6 +326,149 @@ pub(crate) fn account_page(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
                 ),
         )
         .children(note)
+}
+
+fn antigravity_status(quota: &Result<Vec<crate::antigravity::QuotaGroup>, String>) -> &'static str {
+    let Err(error) = quota else { return "Signed in" };
+    let error = error.to_ascii_lowercase();
+    if ["not signed in", "not logged in", "unauthenticated", "not authenticated",
+        "login required", "please run agy login", "authentication required"]
+        .iter().any(|phrase| error.contains(*phrase))
+    {
+        "Not signed in"
+    } else {
+        "Sign-in status unavailable"
+    }
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn antigravity_sign_in_status() {
+    assert_eq!(antigravity_status(&Ok(vec![])), "Signed in");
+    assert_eq!(antigravity_status(&Err("Not signed in".into())), "Not signed in");
+    assert_eq!(antigravity_status(&Err("Network timeout".into())), "Sign-in status unavailable");
+}
+
+pub(super) fn antigravity_quota_section(chat: &Entity<Chat>, this: &Chat, cx: &App) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let installed = crate::antigravity::is_installed();
+    let loading = this.antigravity_quota_loading;
+    let login_busy = this.antigravity_login_busy;
+    let refresh = chat.clone();
+    let sign_in = chat.clone();
+
+    let status = if !installed {
+        "CLI not installed"
+    } else if login_busy {
+        "Signing in…"
+    } else if loading {
+        "Checking sign-in…"
+    } else {
+        this.antigravity_quota.as_ref().map(antigravity_status).unwrap_or("Not checked yet")
+    };
+    let body = if !installed {
+        div()
+            .text_sm()
+            .text_color(muted)
+            .child("Antigravity CLI (agy) is not installed. Install agy to check your quota and use Antigravity (ACP).")
+            .into_any_element()
+    } else {
+        match &this.antigravity_quota {
+        None if loading => div()
+            .text_sm()
+            .text_color(muted)
+            .child("Checking Antigravity quota…")
+            .into_any_element(),
+        None => div()
+            .text_sm()
+            .text_color(muted)
+            .child("Quota not checked yet.")
+            .into_any_element(),
+        Some(Err(err)) => div()
+            .text_sm()
+            .text_color(muted)
+            .child(err.clone())
+            .into_any_element(),
+        Some(Ok(groups)) if groups.is_empty() => div()
+            .text_sm()
+            .text_color(muted)
+            .child("No quota data reported.")
+            .into_any_element(),
+        Some(Ok(groups)) => {
+            let mut list = v_flex().gap_2();
+            for group in groups {
+                let windows: Vec<_> = group.buckets.iter().map(|bucket| bucket.window()).collect();
+                list = list.child(div().text_sm().child(group.name.clone()));
+                for chunk in windows.chunks(4) {
+                    list = list.child(super::settings::usage_bars(chunk, cx));
+                }
+            }
+            list.into_any_element()
+        }
+    }
+    };
+
+    let actions = if !installed {
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new("install-antigravity-cli")
+                    .primary()
+                    .small()
+                    .label(tr("Install agy"))
+                    .on_click(|_, _, cx| cx.open_url("https://antigravity.google")),
+            )
+            .child(
+                Button::new("refresh-antigravity-quota")
+                    .secondary()
+                    .small()
+                    .loading(loading)
+                    .disabled(loading)
+                    .label(tr("Refresh quota"))
+                    .on_click(move |_, _, cx| {
+                        refresh.update(cx, |this, cx| this.refresh_antigravity_quota(cx))
+                    }),
+            )
+    } else {
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new("sign-in-antigravity-cli")
+                    .secondary()
+                    .small()
+                    .loading(login_busy)
+                    .disabled(login_busy)
+                    .label(tr("Sign in with agy"))
+                    .on_click(move |_, _, cx| {
+                        sign_in.update(cx, |this, cx| this.sign_in_antigravity(cx))
+                    }),
+            )
+            .child(
+                Button::new("refresh-antigravity-quota")
+                    .secondary()
+                    .small()
+                    .loading(loading)
+                    .disabled(loading)
+                    .label(tr("Refresh quota"))
+                    .on_click(move |_, _, cx| {
+                        refresh.update(cx, |this, cx| this.refresh_antigravity_quota(cx))
+                    }),
+            )
+    };
+
+    v_flex()
+        .gap_3()
+        .pt_4()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .px_4()
+        .child(
+            h_flex().justify_between().items_center()
+                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Antigravity (agy)"))
+                .child(div().text_xs().text_color(muted).child(status)),
+        )
+        .child(body)
+        .child(actions)
 }
 
 /// Who hosted models bill: your own credit, or one of your teams' pools. One

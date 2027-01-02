@@ -7,6 +7,7 @@
 //! To write one: make a struct in `src/plugins/`, implement [`Plugin`], and add
 //! it to the `vec![...]` in `main`. Nothing else in the app needs to change.
 
+pub(crate) mod antigravity;
 pub(crate) mod chatgpt;
 pub(crate) mod claude;
 pub(crate) mod discord;
@@ -18,6 +19,8 @@ use std::sync::Arc;
 
 /// Stable id of the Discord presence plugin.
 pub(crate) const DISCORD: &str = "discord-presence";
+/// Stable id of the Antigravity (ACP) plugin.
+pub(crate) const ANTIGRAVITY_ACP: &str = letronna_core::gateway::ANTIGRAVITY_ACP_PLUGIN;
 use letronna_core::providers;
 
 /// Things the app announces that a plugin may care about. Extend this enum to

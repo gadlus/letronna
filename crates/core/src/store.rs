@@ -374,6 +374,9 @@ pub struct Settings {
     /// than each having a private one, forgotten when Letronna quits.
     #[serde(default)]
     pub browser_shared: bool,
+    /// Local browser executable, `safari`, or empty for automatic detection.
+    #[serde(default)]
+    pub browser_path: String,
     /// The agent browses unseen: the browser panel does not open by itself
     /// when it uses the browser, though it can still be opened to look.
     #[serde(default)]
@@ -708,6 +711,7 @@ impl Default for Settings {
             active_id: 0,
             manual_updates: false,
             browser_shared: false,
+            browser_path: String::new(),
             browse_unseen: false,
             preview_opens_by_itself: true,
             appearance: String::new(),
@@ -1116,7 +1120,10 @@ impl Store {
             // Code plugin left it, so a session held to it follows the
             // settings, as one on a gateway no longer offered does.
             let nowhere = gateway == "Custom" && self.settings.custom_endpoint.trim().is_empty();
-            let offered = crate::gateway::offered(gateway) && !nowhere;
+            let offered = (crate::gateway::offered(gateway)
+                || (gateway == crate::gateway::ANTIGRAVITY_ACP
+                    && crate::gateway::antigravity_offered()))
+                && !nowhere;
             (offered && !model.is_empty()).then_some((gateway, model))
         });
         own.unwrap_or((&self.settings.gateway, &self.settings.model))

@@ -926,6 +926,47 @@ impl Chat {
 
     /// The card for the first helper's call waiting on the user in session
     /// `root`, or `None` when no helper there is waiting.
+    pub(crate) fn acp_card(
+        &self,
+        session: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let ask = self.acp_asks.iter().find(|ask| {
+            ask.session == session && !ask.cancel.is_set() && !ask.reply.is_closed()
+        })?;
+        let answer = |choice: Option<String>| {
+            let reply = ask.reply.clone();
+            cx.listener(move |this, _, _, cx| this.answer_acp(&reply, choice.clone(), cx))
+        };
+        let buttons = ask.permission.options.iter().enumerate().map(|(at, option)| {
+            let kind = match option.kind.as_str() {
+                "allow_once" => tr("Allow once"),
+                "allow_always" => tr("Always allow"),
+                "reject_once" => tr("Deny once"),
+                _ => tr("Always deny"),
+            };
+            Button::new(("acp-option", at))
+                .small()
+                .framed(cx)
+                .label(format!("{kind}: {}", option.name))
+                .on_click(answer(Some(option.id.clone())))
+        }).collect::<Vec<_>>();
+        let dismiss = Button::new("acp-dismiss")
+            .small()
+            .plain(cx)
+            .label(tr("Dismiss"))
+            .on_click(answer(None));
+        Some(permission(
+            frame(cx),
+            "acp-preview",
+            format!("Antigravity: {}", ask.permission.title),
+            &ask.permission.preview,
+            window,
+            cx,
+        ).child(h_flex().flex_wrap().gap_2().children(buttons).child(dismiss)).into_any_element())
+    }
+
     pub(crate) fn helper_card(
         &self,
         root: u64,

@@ -747,6 +747,8 @@ impl Chat {
                                 // Its provider's models join the list or leave it.
                                 if provider.is_some() {
                                     this.load_models(window, cx);
+                                } else if id == crate::plugins::ANTIGRAVITY_ACP {
+                                    this.acp_models_changed(!enabled, cx);
                                 }
                                 cx.notify()
                             });
@@ -794,6 +796,35 @@ impl Chat {
                                 .into_any_element()
                         })
                 });
+            let agy_status = (id == crate::plugins::ANTIGRAVITY_ACP).then(|| {
+                let installed = crate::antigravity::is_installed();
+                let login_busy = self.antigravity_login_busy;
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().flex_1().text_xs().text_color(muted).child(if installed {
+                        "Uses your local agy sign-in."
+                    } else {
+                        "Antigravity CLI (agy) is not installed."
+                    }))
+                    .child(if installed {
+                        Button::new("plugin-antigravity-sign-in")
+                            .secondary()
+                            .small()
+                            .loading(login_busy)
+                            .disabled(login_busy)
+                            .label(tr("Sign in with agy"))
+                            .on_click(cx.listener(|this, _, _, cx| this.sign_in_antigravity(cx)))
+                            .into_any_element()
+                    } else {
+                        Button::new("plugin-antigravity-install")
+                            .primary()
+                            .small()
+                            .label(tr("Install agy"))
+                            .on_click(|_, _, cx| cx.open_url("https://antigravity.google"))
+                            .into_any_element()
+                    })
+            });
             list = list.child(
                 v_flex()
                     .gap_2()
@@ -802,6 +833,7 @@ impl Chat {
                     .when(n > 0, |this| this.border_t_1().border_color(border))
                     .child(row)
                     .children(sign_in)
+                    .children(agy_status)
                     .children(settings),
             );
         }
